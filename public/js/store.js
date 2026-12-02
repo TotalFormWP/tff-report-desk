@@ -28,13 +28,15 @@ export function liveStore(sb, getSession) {
     if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
     return data;
   };
-  const uid = () => getSession().user.id;
 
   return {
     demo: false,
-    async profile() { return must(await sb.from('profiles').select('*').eq('id', uid()).single()); },
-    async saveProfile(p) { must(await sb.from('profiles').update({ full_name: p.full_name, credential: p.credential }).eq('id', uid())); },
-    async trainers() { return must(await sb.from('profiles').select('id,full_name')); },
+    async staff() { return must(await sb.from('staff').select('*').order('full_name')); },
+    async saveStaff(p) {
+      const row = { full_name: p.full_name, credential: p.credential, email: p.email, active: p.active !== false };
+      if (p.id) return must(await sb.from('staff').update(row).eq('id', p.id).select().single());
+      return must(await sb.from('staff').insert(row).select().single());
+    },
     async clients() { return must(await sb.from('clients').select('*').eq('archived', false).order('name')); },
     async client(id) { return must(await sb.from('clients').select('*').eq('id', id).single()); },
     async saveClient(c) {
@@ -43,7 +45,7 @@ export function liveStore(sb, getSession) {
       delete row.id; return must(await sb.from('clients').insert(row).select().single());
     },
     async evaluations() {
-      return must(await sb.from('evaluations').select('id,eval_date,eval_type,status,error,sent_at,trainer_id,client:clients(id,name)').order('eval_date', { ascending: false }).limit(300));
+      return must(await sb.from('evaluations').select('id,eval_date,eval_type,status,error,sent_at,staff_id,client:clients(id,name)').order('eval_date', { ascending: false }).limit(300));
     },
     async clientEvaluations(clientId) {
       return must(await sb.from('evaluations').select('*,results(*)').eq('client_id', clientId).order('eval_date', { ascending: true }));
@@ -69,8 +71,7 @@ export function liveStore(sb, getSession) {
 
 // ── Demo: same behaviour, held in memory ─────────────────────────────────────
 export function demoStore() {
-  const me = { id: 'demo-trainer', full_name: 'Demo Trainer', credential: 'NASM-CPT', email: 'you@totalformfitness.com', is_owner: true };
-  const S = { clients: [], evaluations: [], results: [] };
+  const S = { staff: [], clients: [], evaluations: [], results: [] };
   const id = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
   const today = new Date().toISOString().slice(0, 10);
   const withResults = e => ({ ...e, results: S.results.filter(r => r.evaluation_id === e.id) });
@@ -78,7 +79,8 @@ export function demoStore() {
     const e = S.evaluations.find(x => x.id === evId);
     const client = S.clients.find(c => c.id === e.client_id);
     const base = e.baseline_id ? withResults(S.evaluations.find(x => x.id === e.baseline_id)) : null;
-    return { evaluation: e, client, results: S.results.filter(r => r.evaluation_id === evId), baseline: base ? { evaluation: base, results: base.results } : null, profile: me };
+    const staff = S.staff.find(x => x.id === e.staff_id) || {};
+    return { evaluation: e, client, results: S.results.filter(r => r.evaluation_id === evId), baseline: base ? { evaluation: base, results: base.results } : null, profile: staff };
   };
   const minorCheck = e => {
     const c = S.clients.find(x => x.id === e.client_id);
@@ -89,14 +91,16 @@ export function demoStore() {
 
   return {
     demo: true,
-    async profile() { return me; },
-    async saveProfile(p) { Object.assign(me, p); },
-    async trainers() { return [me]; },
+    async staff() { return [...S.staff].sort((a, b) => a.full_name.localeCompare(b.full_name)); },
+    async saveStaff(p) {
+      if (p.id) { Object.assign(S.staff.find(x => x.id === p.id), p); return S.staff.find(x => x.id === p.id); }
+      const row = { active: true, ...p, id: id() }; S.staff.push(row); return row;
+    },
     async clients() { return [...S.clients].sort((a, b) => a.name.localeCompare(b.name)); },
     async client(cid) { return S.clients.find(c => c.id === cid); },
     async saveClient(c) {
       if (c.id) { Object.assign(S.clients.find(x => x.id === c.id), c); return S.clients.find(x => x.id === c.id); }
-      const row = { ...c, id: id(), trainer_id: me.id, archived: false }; S.clients.push(row); return row;
+      const row = { ...c, id: id(), archived: false }; S.clients.push(row); return row;
     },
     async evaluations() {
       return S.evaluations.map(e => ({ ...e, client: S.clients.find(c => c.id === e.client_id) }))
@@ -107,7 +111,8 @@ export function demoStore() {
     async saveEvaluation(ev, results) {
       minorCheck(ev);
       let e = ev.id && S.evaluations.find(x => x.id === ev.id);
-      if (e) Object.assign(e, ev); else { e = { status: 'draft', report: null, ...ev, id: id(), trainer_id: me.id }; S.evaluations.push(e); }
+      if (e) Object.assign(e, ev); else { if (!ev.staff_id) throw new Error('Pick who’s testing.');
+      e = { status: 'draft', report: null, ...ev, id: id() }; S.evaluations.push(e); }
       S.results = S.results.filter(r => r.evaluation_id !== e.id).concat(results.map(r => ({ ...r, id: id(), evaluation_id: e.id })));
       return e;
     },
@@ -121,7 +126,8 @@ export function demoStore() {
     },
     async send(eid) {
       Object.assign(S.evaluations.find(x => x.id === eid), { status: 'sent', sent_at: new Date().toISOString(), error: null });
-      return { ok: true, sentTo: [me.email], demo: true };
+      const e = S.evaluations.find(x => x.id === eid);
+      return { ok: true, sentTo: [(S.staff.find(x => x.id === e.staff_id) || {}).email], demo: true };
     },
     async pdf(eid) {
       const loaded = load(eid);

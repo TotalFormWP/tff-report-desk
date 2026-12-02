@@ -20,16 +20,20 @@ covering [the categories tested, summarized naturally]". Explain the goal is an 
 starting (or, for a re-test, how far they've come), not a passing grade. For a baseline, mention the same
 battery will be run again at a future re-test.
 
-2. "tests": exactly one paragraph per test, in the same order, 2-3 sentences each. Each paragraph naturally
-covers BOTH what the test measures AND why it matters for this client's specific sport and position (or daily
-life, for general fitness and older clients). Write each one fresh and specific; no generic filler.
+2. "tests": exactly one short paragraph per test, in the same order, 1-2 sentences each, about THIS
+client's own result. The report already prints what each test shows and why it matters, so don't repeat those;
+say what the result means for this client, their sport and position (or daily life for general and older clients).
 
 How to compare a result with other people:
-- If a test has "comparison", weave that exact meaning into the paragraph in natural words (you may rephrase,
-  but keep the meaning and keep any number in it exactly). Never make the comparison stronger or weaker.
+- If a test has "comparison", weave that exact meaning into the sentence in natural words (keep any number in it
+  exactly). Never make it stronger or weaker.
 - If a test has no "comparison", NEVER say or imply it is above, below or near average, typical, normal, strong
-  or weak for their age. Describe it only as their starting point (baseline) or by its change (re-test).
-- For movement tests you get plain descriptions of each pattern. Describe what they did well and what to build.
+  or weak for their age. Describe it as their starting point (baseline) or by its change (re-test).
+- If a test has "not_yet": true, the client couldn't do the standard version, and "easier_version" is what they
+  did instead. Say so honestly and encouragingly ("not yet"), and frame reaching the standard version as a goal.
+  Never use the word "fail".
+- If a test has "harder_version", the standard test was comfortable, so they also did the harder version.
+- For movement tests you get plain descriptions of each pattern. Say what they did well and what to build.
   Never give a score or count of stations.
 For a re-test, mention the change from the baseline when "change" is given, using the numbers given.
 
@@ -41,7 +45,7 @@ invent goals, injuries, or history that aren't in them. End with a short warm cl
 
 Strict rules:
 - Use ONLY the numbers and results given. Never invent a number, time, percentile, ranking or score.
-- Never use percentiles, ranks, or rating labels (no "Excellent", "Poor", "Strong", "Solid", "Building" tags).
+- Never mention percentiles, ranks, or rating labels (no "Excellent", "Poor", "Strong", "Solid", "Building" tags).
   Judgment goes in plain prose only.
 - Never mention tests that are not in the list, and never mention skipped or missing tests.
 - Use the client's pronouns exactly as given.
@@ -103,8 +107,9 @@ export function aiInput(data) {
     tests: data.tests.map(t => {
       const o = { number: t.number, name: t.name, category: t.category };
       if (t.movementLines) o.movement = t.movementLines;
-      else o.result = t.result;
-      if (t.rating && t.rating.wording) o.comparison = t.rating.wording;
+      else if (t.failed) { o.not_yet = true; o.easier_version = t.extraLine; }
+      else { o.result = t.result; if (t.extraLine) o.harder_version = t.extraLine; }
+      if (t.printComparison && t.rating && t.rating.wording) o.comparison = t.rating.wording;
       if (data.type === 'Re-Test') {
         if (t.movementLines) o.movement_at_baseline = t.baselineMovement || 'not tested at baseline';
         else o.baseline_result = t.baseline || 'not tested at baseline';

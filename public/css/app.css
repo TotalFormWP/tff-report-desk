@@ -166,3 +166,20 @@ details.proto p{ margin:4px 0 8px; }
 .tabs{ display:flex; gap:4px; margin:0 0 16px; border-bottom:2px solid var(--hair); }
 .tabs a{ font:600 14px/1 var(--label); text-transform:uppercase; letter-spacing:1px; padding:14px 12px; min-height:44px; text-decoration:none; border-bottom:3px solid transparent; margin-bottom:-2px; }
 .tabs a[aria-current="page"]{ border-bottom-color:var(--red); }
+
+/* Shared login, pass/fail, what's typical */
+.band.fail{ background:var(--err); color:var(--white); border-color:var(--err); }
+.typical{ margin-top:12px; padding:10px 12px; background:#f6f6f3; border-left:3px solid var(--red); border-radius:4px; font-size:14px; line-height:1.45; }
+.typical.tracked{ border-left-color:#cfcfcb; color:var(--muted); }
+.typical .num{ font-weight:700; color:var(--ink); white-space:nowrap; }
+.typical .src{ font-size:12px; color:var(--muted); margin-top:4px; }
+.typical details{ margin-top:6px; }
+.typical summary{ cursor:pointer; font-size:13px; color:var(--ink); }
+.failbox{ margin-top:12px; padding:12px; border:1px solid var(--err); border-radius:6px; background:#fff5f5; font-size:14px; }
+.harderbox{ margin-top:12px; padding:12px; border:1px dashed var(--ink); border-radius:6px; font-size:14px; }
+.station.skipped{ opacity:.55; }
+table.std{ width:100%; border-collapse:collapse; font-size:14px; }
+table.std th, table.std td{ text-align:left; padding:8px 10px; border-bottom:1px solid var(--hair); vertical-align:top; }
+table.std th{ font:600 12px/1.2 var(--label); text-transform:uppercase; letter-spacing:.6px; color:var(--muted); }
+.card table.std{ display:block; overflow-x:auto; }
+@media (min-width:700px){ .card table.std{ display:table; } }

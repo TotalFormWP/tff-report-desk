@@ -6,7 +6,8 @@
 // orange left bars, no rating pills, masthead on every page, "Page N of total" footer.
 
 import { LOGO } from './logo.js';
-import { TESTS, SPORTS, rate, displayResult, changeOf, movementSummary } from './catalog.js';
+import { TESTS, SPORTS, rate, displayResult, displayExtra, rowChange, movementSummary, standardsFor, printsComparison, percentileText, pronounSet } from './catalog.js';
+import { whatItShows, whyItMatters } from './fallback.js';
 
 export const ORG_LINE = 'Total Form Fitness · White Plains';
 
@@ -30,6 +31,14 @@ export function firstName(name) {
 // Turns database rows into everything the report needs.
 // The rating is re-worked out here from the catalog (never trusted from the browser), and only its
 // plain-language wording goes to the writer. Labels, bands and percentiles never reach the report.
+// The comparison line printed on the report (only for tests backed by solid published studies).
+function reportLabel(r, pos) {
+  const L = { excellent: 'Excellent', above: 'Above average', average: 'Average', below: 'Below average', poor: 'Well below average',
+    above_range: 'Above the normal range', within_range: 'Within the normal range', below_range: 'Below the normal range',
+    above_avg: 'Above the typical time', below_avg: 'Below the typical time', at_avg: 'Right at the typical time' }[r.band];
+  return L ? `${L} for ${pos} age` : '';
+}
+
 export function assembleReportData({ evaluation, client, results, baseline = null, profile, report = {} }) {
   const rows = [...results].sort((a, b) => a.sort - b.sort);
   const baseBy = new Map((baseline?.results || []).map(r => [r.test_id, r]));
@@ -40,19 +49,33 @@ export function assembleReportData({ evaluation, client, results, baseline = nul
   const age = evaluation.age_years;
   const who = { age, sex: client.sex, pronouns: client.pronouns };
 
+  const pos = pronounSet(client.pronouns).pos;
   const tests = rows.map((r, i) => {
     const t = TESTS[r.test_id] || { name: r.test_id, category: '' };
     const b = baseBy.get(r.test_id);
-    const sameVersion = b && b.version === r.version;
+    const rating = t.stations ? null : rate(who, { testId: r.test_id, values: r.vals, failed: r.failed, modified: r.modified });
+    const prints = !r.failed && printsComparison(r.test_id, rating);
+    const std = prints ? standardsFor(r.test_id, age, client.sex) : null;
     const out = {
       number: String(i + 1).padStart(2, '0'),
       testId: r.test_id,
-      name: t.name + (r.version === 'easier' ? ' (Modified)' : r.version === 'harder' ? ' (Advanced)' : ''),
+      name: t.name,
       category: t.category,
-      result: r.display || displayResult(r.test_id, r.vals),
-      baseline: b ? b.display : null,
-      change: b && sameVersion && !t.stations ? changeOf(r.test_id, r.vals, b.vals) : null,
-      rating: t.stations ? null : rate(who, { testId: r.test_id, values: r.vals, version: r.version, modified: r.modified }),
+      failed: !!r.failed,
+      result: r.failed ? 'Not yet' : (r.display || displayResult(r.test_id, r.vals)),
+      extraLine: r.extra ? displayExtra(r.test_id, r.extra) : '',
+      extraVersion: r.extra ? r.extra.version : null,
+      baseline: b ? (b.failed ? 'Not yet' : b.display) : null,
+      change: b && !t.stations ? rowChange(r.test_id, { vals: r.vals, failed: r.failed, extra: r.extra }, { vals: b.vals, failed: b.failed, extra: b.extra }) : null,
+      rating,
+      printComparison: prints,
+      compare: prints ? {
+        label: reportLabel(rating, pos),
+        percentile: percentileText(rating),
+        typical: std && std.typical ? `Typical for ${std.peers}: ${std.typical}` : '',
+      } : null,
+      whatItShows: whatItShows(r.test_id),
+      whyItMatters: whyItMatters(r.test_id, sportKey, age),
       paragraph: (report.tests || [])[i] || '',
     };
     if (t.stations) {
@@ -120,15 +143,25 @@ const CSS = `
     letter-spacing:1.5px; text-transform:uppercase; color:var(--accent); margin:0 0 8px 0; padding-bottom:4px;
     border-bottom:1px solid var(--rule); }
   p.lead{ line-height:1.55; margin:0 0 11px 0; max-width:6.2in; }
-  .row{ display:grid; grid-template-columns:14px 1fr; margin-bottom:11px; page-break-inside:avoid; }
-  .row .bar{ border-radius:2px; background:var(--accent); }
-  .row-body{ padding:2px 0 2px 14px; }
-  .row-top{ display:flex; justify-content:space-between; align-items:baseline; }
-  .row-top .eyebrow{ font-family:"Helvetica Neue", Arial, Arimo, sans-serif; font-size:8pt; letter-spacing:0.6px;
-    color:var(--muted); font-weight:700; text-transform:uppercase; }
-  .row h3{ font-family:"Helvetica Neue", Arial, Arimo, sans-serif; margin:1px 0; font-size:12.5pt; font-weight:700; }
-  .row h3 .result{ color:var(--accent); font-weight:700; }
-  .row p{ margin:2px 0 0 0; line-height:1.45; font-size:10pt; max-width:6.2in; }
+  .row{ display:grid; grid-template-columns:2.35in 1fr; column-gap:16px; margin-bottom:12px; page-break-inside:avoid;
+    border-top:1px solid var(--rule); padding-top:9px; }
+  .row .data{ border-left:4px solid var(--accent); padding-left:10px; font-family:"Helvetica Neue", Arial, Arimo, sans-serif; }
+  .row .eyebrow{ font-size:7.5pt; letter-spacing:0.6px; color:var(--muted); font-weight:700; text-transform:uppercase; }
+  .row h3{ margin:2px 0 3px; font-size:11.5pt; font-weight:700; line-height:1.2; }
+  .row .result{ color:var(--accent); font-weight:700; font-size:12.5pt; line-height:1.2; }
+  .row .result.notyet{ color:var(--ink); }
+  .row .extra{ font-size:8.5pt; color:var(--ink); margin-top:3px; line-height:1.35; }
+  .row .cmp{ margin-top:6px; font-size:8.5pt; line-height:1.4; }
+  .row .cmp .lab{ font-weight:700; }
+  .row .cmp .pct, .row .cmp .typ{ color:var(--muted); }
+  .row .chg{ margin-top:5px; font-size:8.5pt; font-weight:700; }
+  .row .chg.up{ color:#1f7a45; } .row .chg.first{ color:var(--accent); text-transform:uppercase; letter-spacing:.4px; }
+  .row .explain p{ margin:0 0 5px 0; line-height:1.42; font-size:9.5pt; }
+  .row .explain .k{ font-family:"Helvetica Neue", Arial, Arimo, sans-serif; font-size:7.5pt; font-weight:700; letter-spacing:.6px;
+    text-transform:uppercase; color:var(--accent); margin-right:4px; }
+  .howto{ margin:4px 0 14px; background:var(--bg-tint); border-left:3px solid var(--accent); padding:9px 14px;
+    font-family:"Helvetica Neue", Arial, Arimo, sans-serif; font-size:8.5pt; line-height:1.5; max-width:6.6in; }
+  .howto b{ color:var(--accent); text-transform:uppercase; letter-spacing:.5px; font-size:8pt; }
   .row p.empty{ color:#b0b3b8; font-style:italic; }
   .footer{ position:absolute; bottom:0.3in; left:0.65in; right:0.65in; font-family:"Helvetica Neue", Arial, Arimo, sans-serif;
     font-size:7.5pt; color:var(--muted); border-top:1px solid var(--rule); padding-top:6px;
@@ -228,13 +261,21 @@ export function whatsNextLine(data) {
 }
 
 export function buildReportHTML(data, { placeholders = false } = {}) {
+  const nm = firstName(data.clientName);
   const rows = data.tests.map(t => `
     <div class="row">
-      <div class="bar"></div>
-      <div class="row-body">
-        <div class="row-top"><span class="eyebrow">${t.number}${t.category ? ` &middot; ${esc(t.category)}` : ''}</span></div>
-        <h3>${esc(t.name)} &mdash; <span class="result">${esc(t.result)}</span></h3>
-        ${t.paragraph ? `<p>${esc(t.paragraph)}</p>` : (placeholders ? '<p class="empty">Paragraph not written yet.</p>' : '')}
+      <div class="data">
+        <div class="eyebrow">${t.number}${t.category ? ` &middot; ${esc(t.category)}` : ''}</div>
+        <h3>${esc(t.name)}</h3>
+        <div class="result${t.failed ? ' notyet' : ''}">${esc(t.result)}</div>
+        ${t.extraLine ? `<div class="extra">${t.failed ? 'Recorded instead &mdash; ' : 'Also did &mdash; '}${esc(t.extraLine)}</div>` : ''}
+        ${t.compare ? `<div class="cmp"><div class="lab">${esc(t.compare.label)}</div>${t.compare.percentile ? `<div class="pct">${esc(t.compare.percentile)}</div>` : ''}${t.compare.typical ? `<div class="typ">${esc(t.compare.typical)}</div>` : ''}</div>` : ''}
+        ${t.change ? `<div class="chg ${t.change.firstPass ? 'first' : t.change.improved ? 'up' : ''}">${esc(t.change.firstPass ? t.change.text : `${t.change.text} since baseline`)}</div>` : ''}
+      </div>
+      <div class="explain">
+        <p><span class="k">What it shows</span>${esc(t.whatItShows)}</p>
+        ${t.whyItMatters ? `<p><span class="k">Why it matters</span>${esc(t.whyItMatters)}</p>` : ''}
+        ${t.paragraph ? `<p><span class="k">${esc(nm)}&rsquo;s result</span>${esc(t.paragraph)}</p>` : (placeholders ? `<p class="empty"><span class="k">${esc(nm)}&rsquo;s result</span>Not written yet.</p>` : '')}
       </div>
     </div>`).join('');
 
@@ -283,6 +324,10 @@ export function buildReportHTML(data, { placeholders = false } = {}) {
     </div>
     <h2 class="section-label">Why We Test</h2>
     ${paragraphs(data.whyWeTest, 'lead') || (placeholders ? '<p class="lead" style="color:#b0b3b8;font-style:italic">Not written yet.</p>' : '')}
+    ${data.tests.some(t => t.compare) ? `<div class="howto"><b>How to read the comparisons</b><br>
+      Where a large published study exists, we compare ${esc(firstName(data.clientName))} with people the same age and sex. A percentile shows where a result falls out of 100 of them:
+      the 60th to 80th percentile means better than 60 to 80 out of every 100. The middle 40th to 60th is average. Tests without a published study for our setup show no comparison;
+      for those we compare ${esc(firstName(data.clientName))} only with ${esc(pronounSet(data.pronouns).pos)} own results over time.</div>` : ''}
   </div>
   <div data-part="rows">${rows}</div>
   <div data-part="closing">

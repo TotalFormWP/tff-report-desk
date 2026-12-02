@@ -46,7 +46,7 @@ globalThis.fetch = async (url, opts = {}) => {
     if ((opts.method || 'GET') === 'PATCH') { db.patches.push(JSON.parse(opts.body)); Object.assign(db.evaluations[id], JSON.parse(opts.body)); return new Response(null, { status: 204 }); }
     return ok(db.evaluations[id] ? [db.evaluations[id]] : []);
   }
-  if (u.pathname === '/rest/v1/profiles') return ok([profile]);
+  if (u.pathname === '/rest/v1/staff') return ok([profile]);
   if (u.pathname === '/rest/v1/send_log') { db.log.push(JSON.parse(opts.body)); return new Response(null, { status: 201 }); }
   if (u.pathname === '/rest/v1/keepalive') return ok([{ id: 1 }]);
   throw new Error('unexpected fetch ' + url);

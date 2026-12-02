@@ -1,8 +1,8 @@
-// TFF Report Desk — the trainer website.
+// TFF Report Desk — the trainer website. One shared TFF login; each evaluation records who tested.
 import {
   TESTS, SPORTS, GROUPS, HEALTH_FLAGS, SKIP_REASONS, STATIONS, STATION_SCORES, SETTINGS,
-  groupFor, ageOn, battery, addonOptions, coreFor, minutesFor, rate, validate, parseField,
-  displayResult, changeOf, scoreOf, fmtValue,
+  groupFor, ageOn, addonOptions, coreFor, battery, minutesFor, rate, parseField, displayResult,
+  flaggedOut, flagReason, validateRow, versionSpec, displayExtra, rowChange, standardsFor, printsComparison, percentileText,
 } from './catalog.js';
 import { assembleReportData, buildReportHTML, esc, longDate, reportFileName } from './report.js';
 import { numberWarnings } from './checks.js';
@@ -16,11 +16,13 @@ const STATUS = { draft: 'Draft', review: 'Ready to review', sent: 'Sent', failed
 const SPORT_OPTS = Object.entries(SPORTS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
 const DEMO = new URLSearchParams(location.search).has('demo');
 
-let store = null, sb = null, session = null, profile = null;
+let store = null, sb = null, session = null, staffList = null;
+const LAST_STAFF = 'tff-last-staff';
+const staffById = id => (staffList || []).find(s => s.id === id) || {};
 
 // ── Shell ────────────────────────────────────────────────────────────────────
 function shell(active, inner) {
-  const nav = [['#/', 'Evaluations'], ['#/clients', 'Clients'], ['#/profile', 'Profile']]
+  const nav = [['#/', 'Evaluations'], ['#/clients', 'Clients'], ['#/standards', 'Standards'], ['#/staff', 'Staff']]
     .map(([href, text]) => `<a href="${href}"${active === href ? ' aria-current="page"' : ''}>${text}</a>`).join('');
   app.innerHTML = `
     ${store.demo ? '<div class="demo-bar">Demo mode · nothing is saved or emailed · <a href="./" style="color:#fff">leave demo</a></div>' : ''}
@@ -35,7 +37,7 @@ const errBox = e => `<div class="msg err" role="alert">${esc(e && e.message || e
 
 // ── Boot and routing ─────────────────────────────────────────────────────────
 async function boot() {
-  if (DEMO) { store = demoStore(); profile = await store.profile(); await seedDemo(); window.addEventListener('hashchange', route); return route(); }
+  if (DEMO) { store = demoStore(); await seedDemo(); window.addEventListener('hashchange', route); return route(); }
   try {
     const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm');
     const cfg = await fetch('/api/config').then(r => r.json());
@@ -47,77 +49,112 @@ async function boot() {
   }
   store = liveStore(sb, () => session);
   session = (await sb.auth.getSession()).data.session;
-  sb.auth.onAuthStateChange((_e, s) => { const changed = !!s !== !!session; session = s; if (changed) { profile = null; route(); } });
+  sb.auth.onAuthStateChange((_e, s) => { const changed = !!s !== !!session; session = s; if (changed) { staffList = null; route(); } });
   window.addEventListener('hashchange', route);
   route();
 }
 
 async function route() {
   if (!store.demo && !session) return viewSignIn();
-  if (!profile) { try { profile = await store.profile(); } catch (e) { app.innerHTML = `<main>${errBox(e)}</main>`; return; } }
-  if (!profile.full_name) return viewProfile(true);
+  if (!staffList) { try { staffList = await store.staff(); } catch (e) { app.innerHTML = `<main>${errBox(e)}</main>`; return; } }
   const h = location.hash || '#/';
   const m = h.match(/^#\/(\w+)(?:\/([\w-]+))?(?:\/([\w-]+))?/) || [];
   try {
+    if (!staffList.some(s => s.active) && m[1] !== 'staff') return viewStaff(true);
     if (h === '#/' || h === '#') return await viewList();
     if (m[1] === 'clients') return await viewClients();
     if (m[1] === 'client') return await viewClient(m[2] === 'new' ? null : m[2]);
     if (m[1] === 'eval' && m[2] === 'new') return await viewEval({ clientId: m[3] });
     if (m[1] === 'eval') return await viewEval({ id: m[2] });
     if (m[1] === 'review') return await viewReview(m[2]);
-    if (m[1] === 'profile') return viewProfile(false);
+    if (m[1] === 'standards') return viewStandards();
+    if (m[1] === 'staff') return viewStaff(false);
     location.hash = '#/';
   } catch (e) { shell('', errBox(e)); }
 }
 
-// ── Sign in / profile ────────────────────────────────────────────────────────
+// ── Sign in (one shared TFF login) ───────────────────────────────────────────
 function viewSignIn() {
   app.innerHTML = `<main id="main" style="max-width:520px">
     <img src="logo.jpg" alt="" width="64" height="64" style="border-radius:10px">
     <h1 style="margin-top:16px">Report Desk</h1>
-    <p class="sub">Sign in with your TFF email. We’ll email you a link, so there’s no password to remember.</p>
+    <p class="sub">Sign in with the TFF staff login.</p>
     <form id="f" class="card stack">
-      <div class="field"><label for="em">Email</label><input id="em" type="email" autocomplete="email" required></div>
-      <button class="btn primary" type="submit">Email me a sign-in link</button>
+      <div class="field"><label for="em">Email</label><input id="em" type="email" autocomplete="username" required></div>
+      <div class="field"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required></div>
+      <button class="btn primary" type="submit">Sign in</button>
       <div id="out" aria-live="polite"></div>
     </form></main>`;
   $('#f').onsubmit = async ev => {
     ev.preventDefault();
     const btn = $('#f button'); btn.disabled = true;
-    const { error } = await sb.auth.signInWithOtp({ email: $('#em').value.trim(), options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+    const { error } = await sb.auth.signInWithPassword({ email: $('#em').value.trim(), password: $('#pw').value });
     btn.disabled = false;
-    $('#out').innerHTML = error
-      ? `<div class="msg err">${/not allowed|signups|not found/i.test(error.message) ? 'That email isn’t set up yet. Ask the owner to invite you.' : esc(error.message)}</div>`
-      : '<div class="msg ok">Check your email and tap the link. You can close this tab.</div>';
+    if (error) $('#out').innerHTML = `<div class="msg err">${/invalid/i.test(error.message) ? 'That email and password don’t match. Check with the owner if the password changed.' : esc(error.message)}</div>`;
   };
 }
 
-function viewProfile(first) {
-  shell('#/profile', `<h1>${first ? 'Welcome' : 'Profile'}</h1>
-    <p class="sub">${first ? 'Add your name and credential. They sign off every report you send.' : 'How your name appears at the end of every report.'}</p>
-    <form id="f" class="card stack" style="max-width:560px">
-      <div class="field"><label for="fn">Full name</label><input id="fn" required value="${esc(profile.full_name || '')}" placeholder="Eddy Paez"></div>
-      <div class="field"><label for="cr">Credential</label><input id="cr" value="${esc(profile.credential || '')}" placeholder="NASM-CPT"></div>
+// ── Staff (who signs the reports) ────────────────────────────────────────────
+function viewStaff(first) {
+  const rows = staffList.map(s => `<li>
+    <div><div class="who">${esc(s.full_name)}${s.credential ? `, ${esc(s.credential)}` : ''}</div><div class="meta">${esc(s.email)}</div></div>
+    <div>${s.active ? '' : '<span class="chip draft">Inactive</span>'}</div><div></div>
+    <div class="actions"><button class="btn small" data-edit="${s.id}">Edit</button></div></li>`).join('');
+  shell('#/staff', `<h1>Staff</h1>
+    <p class="sub">${first ? 'Add your trainers first. ' : ''}Each evaluation asks who’s testing. That person signs the report, and the PDF is emailed to them (with a copy to the shared TFF inbox).</p>
+    ${rows ? `<ul class="list">${rows}</ul>` : ''}
+    <form id="f" class="card stack" style="max-width:640px;margin-top:20px"><h2 id="fh">Add a trainer</h2>
+      <input type="hidden" id="sid">
+      <div class="grid2"><div class="field"><label for="fn">Full name</label><input id="fn" required placeholder="Eddy Paez"></div>
+        <div class="field"><label for="cr">Credential</label><input id="cr" placeholder="NASM-CPT"></div></div>
+      <div class="field"><label for="se">Email for their reports</label><input id="se" type="email" required></div>
+      <label class="check"><input type="checkbox" id="ac" checked> Active (shown in “Who’s testing?”)</label>
       <p class="hint">Sign-off preview: <b id="pv"></b> — Total Form Fitness, White Plains</p>
-      <button class="btn primary" type="submit">Save</button><div id="out"></div>
+      <div class="actions"><button class="btn primary" type="submit">Save</button></div><div id="out"></div>
     </form>`);
   const pv = () => { $('#pv').textContent = [$('#fn').value, $('#cr').value].filter(Boolean).join(', '); };
-  pv(); $('#fn').oninput = pv; $('#cr').oninput = pv;
+  $('#fn').oninput = pv; $('#cr').oninput = pv;
+  $$('[data-edit]').forEach(b => b.onclick = () => {
+    const s = staffById(b.dataset.edit);
+    $('#sid').value = s.id; $('#fn').value = s.full_name; $('#cr').value = s.credential || ''; $('#se').value = s.email; $('#ac').checked = s.active !== false;
+    $('#fh').textContent = 'Edit trainer'; pv(); $('#fn').focus();
+  });
   $('#f').onsubmit = async ev => {
     ev.preventDefault();
-    try { await store.saveProfile({ full_name: $('#fn').value.trim(), credential: $('#cr').value.trim() }); profile = await store.profile(); location.hash = '#/'; route(); }
+    const row = { id: $('#sid').value || undefined, full_name: $('#fn').value.trim(), credential: $('#cr').value.trim(), email: $('#se').value.trim(), active: $('#ac').checked };
+    if (!row.full_name || !/.+@.+\..+/.test(row.email)) { $('#out').innerHTML = errBox('Add a name and a valid email.'); return; }
+    try { await store.saveStaff(row); staffList = await store.staff(); viewStaff(false); }
     catch (e) { $('#out').innerHTML = errBox(e); }
   };
 }
 
+// ── Standards lookup (what's typical, before testing) ────────────────────────
+function viewStandards() {
+  const ids = Object.keys(TESTS);
+  shell('#/standards', `<h1>Standards</h1>
+    <p class="sub">What’s typical for any age and sex, from the published studies. Use it when a client asks “how many should I do?” Tests without a published standard for our setup are compared only with the client’s own results.</p>
+    <div class="grid3" style="max-width:640px"><div class="field"><label for="sa">Age</label><input id="sa" type="number" min="10" max="99" value="14"></div>
+      <div class="field"><label for="ss">Sex</label><select id="ss"><option value="female">Female</option><option value="male">Male</option></select></div></div>
+    <div id="tbl" style="margin-top:20px"></div>`);
+  const draw = () => {
+    const age = Math.max(10, Math.min(99, parseInt($('#sa').value, 10) || 14)), sex = $('#ss').value;
+    const rated = [], other = [];
+    ids.forEach(id => { const s = standardsFor(id, age, sex); (s.status === 'tracked' ? other : rated).push([id, s]); });
+    $('#tbl').innerHTML = `<div class="card"><table class="std"><thead><tr><th>Test</th><th>Typical (average)</th><th>Excellent</th><th>Compared with</th></tr></thead><tbody>
+      ${rated.map(([id, s]) => `<tr><td><b>${esc(TESTS[id].name)}</b>${s.note ? `<div class="hint">${esc(s.note)}</div>` : ''}</td><td>${esc(s.typical)}</td><td>${esc(s.excellent || '—')}</td><td class="hint">${esc(s.peers)}</td></tr>`).join('')}
+      </tbody></table></div>
+      <details class="proto"><summary>Tests with no published standard (${other.length})</summary><p>${other.map(([id]) => esc(TESTS[id].name)).join(' · ')}</p></details>`;
+  };
+  $('#sa').oninput = draw; $('#ss').onchange = draw; draw();
+}
+
 // ── Evaluations list ─────────────────────────────────────────────────────────
 async function viewList() {
-  const [evs, trainers] = await Promise.all([store.evaluations(), profile.is_owner ? store.trainers() : []]);
-  const tName = Object.fromEntries(trainers.map(t => [t.id, t.full_name]));
+  const evs = await store.evaluations();
   shell('#/', `<div class="actions" style="justify-content:space-between"><h1>Evaluations</h1><a class="btn primary" href="#/clients">New evaluation</a></div>
-    <p class="sub">Pick a client to start a baseline or re-test. Reports you’ve sent stay here with their status.</p>
+    <p class="sub">Pick a client to start a baseline or re-test. Reports stay here with their status.</p>
     ${evs.length ? `<ul class="list">${evs.map(e => `<li>
-      <div><div class="who">${esc(e.client?.name || '—')}</div><div class="meta">${esc(e.eval_type)} · ${esc(longDate(e.eval_date))}${profile.is_owner && tName[e.trainer_id] ? ` · ${esc(tName[e.trainer_id])}` : ''}</div></div>
+      <div><div class="who">${esc(e.client?.name || '—')}</div><div class="meta">${esc(e.eval_type)} · ${esc(longDate(e.eval_date))}${staffById(e.staff_id).full_name ? ` · ${esc(staffById(e.staff_id).full_name)}` : ''}</div></div>
       <div><span class="chip ${e.status}">${STATUS[e.status]}</span></div>
       <div class="meta">${e.sent_at ? 'Sent ' + new Date(e.sent_at).toLocaleDateString() : ''}</div>
       <div class="actions">${e.status === 'draft' ? `<a class="btn small" href="#/eval/${e.id}">Continue</a>` : `<a class="btn small" href="#/review/${e.id}">${e.status === 'failed' ? 'Send again' : 'Open'}</a>`}</div>
@@ -193,6 +230,14 @@ const draftKey = k => `tff-draft-${k}`;
 function saveDraft(E) { try { localStorage.setItem(draftKey(E.key), JSON.stringify({ ev: E.ev, tests: E.tests })); } catch {} }
 function readDraft(k) { try { return JSON.parse(localStorage.getItem(draftKey(k)) || 'null'); } catch { return null; } }
 function clearDraft(k) { try { localStorage.removeItem(draftKey(k)); } catch {} }
+const lastStaff = () => { try { return localStorage.getItem(LAST_STAFF) || ''; } catch { return ''; } };
+const rememberStaff = id => { try { localStorage.setItem(LAST_STAFF, id); } catch {} };
+
+// Movement stations that load a flagged area are marked 'skip' (never scored, never in the report).
+function stationOut(n, flags) {
+  const S = STATIONS[n - 1];
+  return S.areas.some(a => flags.includes(a)) || (n === 7 && flags.includes('concussion'));
+}
 
 async function viewEval({ id, clientId }) {
   let ev, client, history;
@@ -205,20 +250,48 @@ async function viewEval({ id, clientId }) {
     client = await store.client(clientId);
     history = await store.clientEvaluations(clientId);
     const base = [...history].reverse().find(h => h.eval_type === 'Baseline');
+    const active = staffList.filter(s => s.active);
     ev = {
       client_id: client.id, eval_date: todayISO(), eval_type: base ? 'Re-Test' : 'Baseline', baseline_id: base ? base.id : null,
+      staff_id: active.some(s => s.id === lastStaff()) ? lastStaff() : active.length === 1 ? active[0].id : '',
       sport: base ? base.sport : client.sport || 'general', position: base ? base.position : client.position || '',
       addons: base ? base.addons : null, health_flags: [], warmup: base ? base.warmup : '', modifications: base ? base.modifications : '',
       height_in: null, weight_lb: null, resting_hr: null, coach_notes: '', next_checkin: '', skipped: [],
     };
   }
-  const baselineOf = () => ev.baseline_id ? history.find(h => h.id === ev.baseline_id) : null;
+  const baselineOf = () => E.ev.baseline_id ? history.find(h => h.id === E.ev.baseline_id) : null;
   const key = id || `new-${client.id}`;
 
-  // Build the test list: battery for this age/sport, plus anything the baseline had (repeat exactly).
   const E = { key, ev, client, tests: [] };
   const draft = readDraft(key);
   const age = () => ageOn(client.dob, E.ev.eval_date);
+  const flags = () => E.ev.health_flags || [];
+
+  // Apply the injury flags: remove every test (and movement station) that loads a flagged area.
+  // A trainer can put a test back (override) if the client is cleared for it.
+  function applyFlags() {
+    const f = flags();
+    E.tests.forEach(t => {
+      const T = TESTS[t.testId];
+      if (T.stations) {
+        T.stations.forEach(n => {
+          const k = 'st' + n;
+          if (stationOut(n, f)) { if (t.values[k] !== 'skip') { t.values[k] = 'skip'; delete t.values['c' + n]; if (n === 7) delete t.values.effort; } }
+          else if (t.values[k] === 'skip') delete t.values[k];
+        });
+        const all = T.stations.every(n => t.values['st' + n] === 'skip');
+        if (all && !t.override) { t.skipped = true; t.auto = true; t.skipReason = 'Health or injury flag'; }
+        else if (!all && t.auto) { t.skipped = false; t.auto = false; t.skipReason = ''; }
+        return;
+      }
+      const out = flaggedOut(t.testId, f);
+      if (out && !t.override && !t.skipped) { t.skipped = true; t.auto = true; t.skipReason = 'Health or injury flag'; }
+      else if (!out && t.auto) { t.skipped = false; t.auto = false; t.skipReason = ''; }
+      if (!out) t.override = false;
+    });
+  }
+
+  // Build the test list: battery for this age/sport, plus anything the baseline had (repeat exactly).
   function plan() {
     const a = age();
     const opts = addonOptions(E.ev.sport, a);
@@ -233,17 +306,20 @@ async function viewEval({ id, clientId }) {
       if (prev[tid]) return prev[tid];
       const s = saved[tid];
       const br = b && b.results.find(r => r.test_id === tid);
-      const flagged = (TESTS[tid].skipFor || []).some(f => (E.ev.health_flags || []).includes(f));
       return {
         testId: tid,
         values: s ? { ...s.vals } : {},
-        version: s ? s.version : br ? br.version : 'standard',
+        failed: s ? !!s.failed : false,
+        extra: s && s.extra ? JSON.parse(JSON.stringify(s.extra)) : null,
         modified: s ? s.modified : false,
         setting: s ? s.setting : br ? br.setting : '',
-        skipped: !s && (skippedSaved[tid] != null || flagged),
-        skipReason: skippedSaved[tid] || (flagged ? 'Health or injury flag' : ''),
+        skipped: !s && skippedSaved[tid] != null,
+        skipReason: skippedSaved[tid] || '',
+        auto: skippedSaved[tid] === 'Health or injury flag',
+        override: false,
       };
     });
+    applyFlags();
   }
   if (draft && draft.ev && draft.ev.client_id === client.id) { E.ev = { ...E.ev, ...draft.ev, _results: E.ev._results }; E.tests = draft.tests; }
   plan();
@@ -256,6 +332,8 @@ async function viewEval({ id, clientId }) {
     const active = E.tests.filter(t => !t.skipped).map(t => t.testId);
     const mins = minutesFor(active);
     const isMinor = a < 18;
+    const staffActive = staffList.filter(s => s.active || s.id === E.ev.staff_id);
+    const removed = E.tests.filter(t => t.skipped && t.auto).map(t => TESTS[t.testId].name);
     shell('#/clients', `
       <p class="hint" style="margin:0"><a href="#/client/${client.id}">${esc(client.name)}</a></p>
       <h1>${E.ev.eval_type === 'Re-Test' ? 'Re-test' : 'Baseline'} · ${esc(client.name)}</h1>
@@ -265,18 +343,21 @@ async function viewEval({ id, clientId }) {
       <div class="stack">
       <section class="card stack" aria-labelledby="h-setup"><h2 id="h-setup">Setup</h2>
         <div class="grid4">
+          <div class="field"><label for="who">Who’s testing?</label><select id="who" required><option value="">Choose…</option>${staffActive.map(s => `<option value="${s.id}"${s.id === E.ev.staff_id ? ' selected' : ''}>${esc(s.full_name)}</option>`).join('')}</select>
+            <span class="hint">Signs the report and gets the PDF. <a href="#/staff">Add staff</a></span></div>
           <div class="field"><label for="dt">Test date</label><input id="dt" type="date" value="${esc(E.ev.eval_date)}"></div>
           <div class="field"><label for="ty">Type</label><select id="ty"><option>Baseline</option>${history.some(h => h.eval_type === 'Baseline' && h.id !== E.ev.id) ? '<option>Re-Test</option>' : ''}</select></div>
           <div class="field"><label for="sp">Sport</label><select id="sp">${SPORT_OPTS}</select></div>
-          <div class="field"><label for="po">Position</label><input id="po" value="${esc(E.ev.position || '')}"></div>
         </div>
-        ${b ? `<p class="hint">Comparing with the baseline from ${esc(longDate(b.eval_date))}. Tests, versions and settings are repeated from it.</p>` : ''}
-        <fieldset><legend>Safety screen (from the TFF intake paperwork)</legend>
-          <div class="flags">${HEALTH_FLAGS.map(f => `<label class="check" title="${esc(f.note)}"><input type="checkbox" data-flag="${f.id}"${(E.ev.health_flags || []).includes(f.id) ? ' checked' : ''}> ${esc(f.label)}</label>`).join('')}</div>
-          <p class="hint">Flagged tests are skipped automatically. Stop any test immediately for chest pain, unusual breathlessness, dizziness, nausea, sharp or joint pain, confusion or paleness, or if the client asks.</p>
+        <div class="grid4"><div class="field"><label for="po">Position</label><input id="po" value="${esc(E.ev.position || '')}"></div></div>
+        ${b ? `<p class="hint">Comparing with the baseline from ${esc(longDate(b.eval_date))}. Tests and settings are repeated from it.</p>` : ''}
+        <fieldset><legend>Safety screen and injuries (from the TFF intake paperwork)</legend>
+          <div class="flags">${HEALTH_FLAGS.map(f => `<label class="check" title="${esc(f.note)}"><input type="checkbox" data-flag="${f.id}"${flags().includes(f.id) ? ' checked' : ''}> ${esc(f.label)}</label>`).join('')}</div>
+          <p class="hint">Flagging an area automatically removes every test and movement station that could irritate it. You can put a test back if the client is cleared for it. Stop any test immediately for chest pain, unusual breathlessness, dizziness, nausea, sharp or joint pain, confusion or paleness, or if the client asks.</p>
+          ${removed.length ? `<div class="msg warn" role="status">Removed for the flagged areas: ${esc(removed.join(', '))}.</div>` : ''}
         </fieldset>
         ${(opts.listed.length || opts.swaps.length) ? `<fieldset><legend>Sport add-ons${opts.max ? ` (up to ${opts.max})` : ' (no time in this battery; add only if you must)'}</legend>
-          <div class="addons">${[...opts.listed, ...opts.swaps].map(tid => `<label class="check"><input type="checkbox" data-addon="${tid}"${E.ev.addons.includes(tid) ? ' checked' : ''}> ${esc(TESTS[tid].name)} <span class="hint">· ${TESTS[tid].minutes} min${opts.swaps.includes(tid) ? ' · GHD swap' : ''}</span></label>`).join('')}</div></fieldset>` : ''}
+          <div class="addons">${[...opts.listed, ...opts.swaps].map(tid => `<label class="check"><input type="checkbox" data-addon="${tid}"${E.ev.addons.includes(tid) ? ' checked' : ''}> ${esc(TESTS[tid].name)} <span class="hint">· ${TESTS[tid].minutes} min${opts.swaps.includes(tid) ? ' · GHD swap' : ''}${flaggedOut(tid, flags()) ? ' · flagged area' : ''}</span></label>`).join('')}</div></fieldset>` : ''}
         <div class="grid2">
           <div class="field"><label for="wu">Warm-up done (repeated at the re-test)</label><textarea id="wu" rows="3" placeholder="e.g. 5 min bike, hip openers, 2 build-up runs">${esc(E.ev.warmup || '')}</textarea></div>
           <div class="field"><label for="md">Test changes for this client</label><textarea id="md" rows="3" placeholder="e.g. no jumping off the left leg (old ankle sprain)">${esc(E.ev.modifications || '')}</textarea></div>
@@ -302,68 +383,106 @@ async function viewEval({ id, clientId }) {
     wire();
   };
 
+  // What's typical for this client's age and sex, shown before any result is entered.
+  function typicalBox(testId) {
+    const s = standardsFor(testId, age(), client.sex);
+    if (s.status === 'tracked') return `<div class="typical tracked"><b>What’s typical:</b> ${esc(s.note)}</div>`;
+    const bands = s.bands.length > 1 ? `<details><summary>All bands</summary><table class="std"><tbody>${s.bands.map(x => `<tr><td>${esc(x.label)}</td><td>${esc(x.range)}</td></tr>`).join('')}</tbody></table></details>` : '';
+    return `<div class="typical"><b>What’s typical</b> for ${esc(s.peers)}: <span class="num">${esc(s.typical)}</span>${s.excellent ? ` · Excellent: <span class="num">${esc(s.excellent)}</span>` : ''}
+      ${s.note ? `<div class="hint">${esc(s.note)}</div>` : ''}${bands}<div class="src">${esc(s.source || '')}</div></div>`;
+  }
+
+  function fieldInputs(i, fields, unit, values, attr) {
+    const idp = attr === 'k' ? 'f' : 'x';
+    return `<div class="fields">${fields.map(f => `<div class="field"><label for="${idp}${i}-${f.k}">${esc(f.label)}</label>
+      <input id="${idp}${i}-${f.k}" inputmode="${unit === 'time' ? 'text' : 'decimal'}" data-i="${i}" data-${attr}="${f.k}" value="${esc(rawOf(unit, values[f.k]))}"${unit === 'time' ? ' placeholder="m:ss"' : ''}></div>`).join('')}</div>`;
+  }
+
   function testCard(t, i, b) {
     const T = TESTS[t.testId];
     const br = b && b.results.find(r => r.test_id === t.testId);
     const n = String(i + 1).padStart(2, '0');
+    const baseTxt = br ? (br.failed ? `FAIL (${displayExtra(t.testId, br.extra)})` : br.display) : '';
     const head = `<div class="trow-head"><span class="trow-num">${n}</span>
-      <div><h3 class="trow-title">${esc(T.name)}</h3><div class="trow-sub">${esc(T.category)} · ${T.minutes} min${br ? ` · Baseline: ${esc(br.display)}` : ''}</div></div>
+      <div><h3 class="trow-title">${esc(T.name)}</h3><div class="trow-sub">${esc(T.category)} · ${T.minutes} min${br ? ` · Baseline: ${esc(baseTxt)}` : ''}</div></div>
       <label class="check"><input type="checkbox" data-skip="${i}"${t.skipped ? ' checked' : ''}> Skip</label></div>`;
     if (t.skipped) {
-      return `<div class="trow skipped" data-i="${i}">${head}<div class="opts"><div class="field"><label for="sr${i}">Reason (never shown in the report)</label>
+      const why = t.auto ? flagReason(t.testId, flags()) : '';
+      return `<div class="trow skipped" data-i="${i}">${head}${why ? `<p class="hint">${esc(why)}. Untick Skip to put it back if the client is cleared for it.</p>` : ''}
+        <div class="opts"><div class="field"><label for="sr${i}">Reason (never shown in the report)</label>
         <select id="sr${i}" data-skipreason="${i}">${SKIP_REASONS.map(r => `<option${r === t.skipReason ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select></div></div></div>`;
     }
     const proto = `<details class="proto"><summary>How to run it</summary><p><b>Setup:</b> ${esc(T.setup)}</p><p><b>Tries and score:</b> ${esc(T.tries)}</p>
-      ${T.easier ? `<p><b>Easier:</b> ${esc(T.easier)}</p>` : ''}${T.harder ? `<p><b>Harder:</b> ${esc(T.harder)}</p>` : ''}</details>`;
+      ${T.easier ? `<p><b>Regression (if they can’t do it):</b> ${esc(T.easier)}</p>` : ''}${T.harder ? `<p><b>Progression (if it’s too easy):</b> ${esc(T.harder)}</p>` : ''}</details>`;
     let inputs;
     if (T.stations) {
-      inputs = `<div class="stations">${T.stations.map(sn => { const S = STATIONS[sn - 1]; const v = t.values; return `<div class="station">
+      inputs = `<div class="stations">${T.stations.map(sn => { const S = STATIONS[sn - 1]; const v = t.values;
+        if (v['st' + sn] === 'skip') return `<div class="station skipped"><div><div class="nm">${S.n}. ${esc(S.name)}</div><div class="how">Removed for a flagged area. Not scored and not in the report.</div></div></div>`;
+        return `<div class="station">
         <div><div class="nm">${S.n}. ${esc(S.name)}</div><div class="how">${esc(S.how)}</div></div>
         <div class="field"><label for="st${i}-${sn}">Score</label><select id="st${i}-${sn}" data-i="${i}" data-k="st${sn}"><option value="">Choose…</option>${STATION_SCORES.map(o => `<option value="${o.v}"${String(v['st' + sn]) === String(o.v) ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></div>
         <div class="field"><label for="c${i}-${sn}">Main compensation</label><select id="c${i}-${sn}" data-i="${i}" data-k="c${sn}" data-text="1"><option value="">None</option>${S.comps.map(c => `<option${v['c' + sn] === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
         ${sn === 7 ? `<div class="field"><label for="ef${i}">Effort rating 0–10</label><input id="ef${i}" inputmode="numeric" data-i="${i}" data-k="effort" value="${esc(v.effort ?? '')}"></div>` : ''}
       </div>`; }).join('')}</div>`;
+    } else if (t.failed) {
+      const sp = versionSpec(t.testId, 'easier');
+      inputs = `<div class="failbox"><b>Standard version: FAIL.</b> The report says “Not yet” and shows the regression below as the number to beat.
+        <div class="hint" style="margin-top:6px">Regression: ${esc(sp.label)}</div>${fieldInputs(i, sp.fields, sp.unit, (t.extra && t.extra.values) || {}, 'x')}</div>`;
     } else {
-      inputs = `<div class="fields">${T.fields.map(f => `<div class="field"><label for="f${i}-${f.k}">${esc(f.label)}</label>
-        <input id="f${i}-${f.k}" inputmode="${T.unit === 'time' ? 'text' : 'decimal'}" data-i="${i}" data-k="${f.k}" value="${esc(rawOf(T, t.values[f.k]))}"${T.unit === 'time' ? ' placeholder="m:ss"' : ''}></div>`).join('')}</div>`;
+      inputs = fieldInputs(i, T.fields, T.unit, t.values, 'k');
+      if (t.extra && t.extra.version === 'harder') {
+        const sp = versionSpec(t.testId, 'harder');
+        inputs += `<div class="harderbox"><b>Progression</b> (recorded as well, tracked against their own last result): ${esc(sp.label)}${fieldInputs(i, sp.fields, sp.unit, t.extra.values || {}, 'x')}</div>`;
+      }
     }
-    const opts = `<div class="opts">
-      ${(T.easier || T.harder) ? `<div class="field"><label for="v${i}">Version</label><select id="v${i}" data-ver="${i}"><option value="standard">Standard</option>${T.easier ? `<option value="easier"${t.version === 'easier' ? ' selected' : ''}>Easier: ${esc(T.easier)}</option>` : ''}${T.harder ? `<option value="harder"${t.version === 'harder' ? ' selected' : ''}>Harder: ${esc(T.harder)}</option>` : ''}</select></div>` : ''}
+    const opts = T.stations ? '' : `<div class="opts">
+      ${T.easier ? `<label class="check"><input type="checkbox" data-fail="${i}"${t.failed ? ' checked' : ''}> Couldn’t do the standard version (FAIL)</label>` : ''}
+      ${T.harder && !t.failed ? `<label class="check"><input type="checkbox" data-harder="${i}"${t.extra && t.extra.version === 'harder' ? ' checked' : ''}> Too easy: add the progression</label>` : ''}
       ${T.setting ? `<div class="field"><label for="s${i}">${esc(T.setting.label)}</label>${T.setting.type === 'choice'
         ? `<select id="s${i}" data-set="${i}"><option value="">Choose…</option>${T.setting.options.map(o => `<option${t.setting === o ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`
         : `<input id="s${i}" data-set="${i}" value="${esc(t.setting || '')}">`}</div>` : ''}
-      ${T.stations ? '' : `<label class="check"><input type="checkbox" data-mod="${i}"${t.modified ? ' checked' : ''}> Modified for an injury</label>`}
+      ${t.failed ? '' : `<label class="check"><input type="checkbox" data-mod="${i}"${t.modified ? ' checked' : ''}> Modified for an injury</label>`}
     </div>`;
-    return `<div class="trow" data-i="${i}">${head}${proto}${inputs}${opts}<div class="band-line" id="band${i}">${bandLine(t, br)}</div></div>`;
+    return `<div class="trow${t.failed ? ' bad' : ''}" data-i="${i}">${head}${typicalBox(t.testId)}${proto}${inputs}${opts}<div class="band-line" id="band${i}">${bandLine(t, br)}</div></div>`;
   }
 
-  function rawOf(T, v) {
+  function rawOf(unit, v) {
     if (v == null || v === '') return '';
-    if (T.unit === 'time') { const m = Math.floor(v / 60), s = Math.round((v - m * 60) * 10) / 10; return `${m}:${String(s).padStart(2, '0')}`; }
+    if (unit === 'time') { const m = Math.floor(v / 60), s = Math.round((v - m * 60) * 10) / 10; return `${m}:${String(s).padStart(2, '0')}`; }
     return String(v);
   }
 
   function bandLine(t, br) {
     const T = TESTS[t.testId];
-    const problems = validate(t.testId, t.values);
-    const filled = T.stations ? Object.keys(t.values).some(k => /^st/.test(k)) : T.fields.some(f => t.values[f.k] != null && t.values[f.k] !== '');
-    if (problems.length) return filled ? `<span class="why" style="color:var(--err)">${esc(problems[0])}</span>` : '<span class="why">Enter the result to see how it compares.</span>';
+    const row = { testId: t.testId, values: t.values, failed: t.failed, extra: t.extra };
+    const problems = validateRow(row);
+    const anyIn = o => o && Object.values(o).some(v => v != null && v !== '' && v !== 'skip');
+    const filled = anyIn(t.values) || anyIn(t.extra && t.extra.values);
+    if (problems.length) return filled || t.failed ? `<span class="why" style="color:var(--err)">${esc(problems[0])}</span>` : '<span class="why">Enter the result to see how it compares.</span>';
     if (T.stations) {
-      const pain = T.stations.filter(n => Number(t.values['st' + n]) === 0).map(n => STATIONS[n - 1].name);
+      const pain = T.stations.filter(n => t.values['st' + n] !== 'skip' && Number(t.values['st' + n]) === 0).map(n => STATIONS[n - 1].name);
       return `<span class="band tracked">Tracked</span><span class="why">Movement scores are never shown in the report.</span>${pain.length ? `<span class="note">Pain at: ${esc(pain.join(', '))}. Not described in the report; follow up directly.</span>` : ''}`;
     }
-    const r = rate({ age: age(), sex: client.sex, pronouns: client.pronouns }, { testId: t.testId, values: t.values, version: t.version, modified: t.modified });
-    let out = `<span class="band ${r.status}">${esc(r.status === 'tracked' ? 'Tracked' : r.label)}</span>`;
-    if (r.status === 'tracked') out += `<span class="why">${esc(r.why)}</span>`;
-    if (r.note) out += `<span class="note">${esc(r.note)}</span>`;
-    if (br && br.version === t.version) {
-      const c = changeOf(t.testId, t.values, br.vals);
-      if (c) out += `<span class="change ${c.diff === 0 ? '' : c.improved ? 'up' : 'down'}">${esc(c.text)} since baseline${c.pct != null ? ` (${c.pct > 0 ? '+' : ''}${c.pct}%)` : ''}</span>`;
-    } else if (br) out += '<span class="why">Different version from the baseline, so no change is shown.</span>';
+    const r = rate({ age: age(), sex: client.sex, pronouns: client.pronouns }, { testId: t.testId, values: t.values, failed: t.failed, modified: t.modified });
+    let out;
+    if (t.failed) out = `<span class="band fail">FAIL</span><span class="why">Report: “Not yet” · ${esc(displayExtra(t.testId, t.extra))}</span>`;
+    else {
+      out = `<span class="band ${r.status}">${esc(r.status === 'tracked' ? 'Tracked' : `PASS · ${r.label}`)}</span>`;
+      const pt = percentileText(r);
+      if (r.status !== 'tracked') out += `<span class="why">${pt ? `${esc(pt)} · ` : ''}${printsComparison(t.testId, r) ? 'printed on the report' : 'shown to you only'}</span>`;
+      if (r.status === 'tracked') out += `<span class="why">${esc(r.why)}</span>`;
+      if (r.note) out += `<span class="note">${esc(r.note)}</span>`;
+      if (t.extra) out += `<span class="why">+ ${esc(displayExtra(t.testId, t.extra))}</span>`;
+    }
+    if (br) {
+      const c = rowChange(t.testId, { vals: t.values, failed: t.failed, extra: t.extra }, { vals: br.vals, failed: br.failed, extra: br.extra });
+      if (c) out += `<span class="change ${c.diff === 0 ? '' : c.improved ? 'up' : 'down'}">${esc(c.firstPass ? c.text : `${c.text}${/since|first|today|version/.test(c.text) ? '' : ' since baseline'}`)}${c.pct != null ? ` (${c.pct > 0 ? '+' : ''}${c.pct}%)` : ''}</span>`;
+    }
     return out;
   }
 
   function collectSetup() {
+    E.ev.staff_id = $('#who').value;
     E.ev.eval_date = $('#dt').value || todayISO();
     E.ev.position = $('#po').value.trim();
     E.ev.warmup = $('#wu').value; E.ev.modifications = $('#md').value;
@@ -376,6 +495,8 @@ async function viewEval({ id, clientId }) {
   function wire() {
     $('#ty').value = E.ev.eval_type; $('#sp').value = E.ev.sport;
     const replan = () => { collectSetup(); plan(); saveDraft(E); render(); };
+    const rerender = () => { collectSetup(); saveDraft(E); render(); };
+    $('#who').onchange = () => { collectSetup(); if (E.ev.staff_id) rememberStaff(E.ev.staff_id); saveDraft(E); };
     $('#dt').onchange = replan;
     $('#sp').onchange = () => { E.ev.sport = $('#sp').value; E.ev.addons = null; replan(); };
     $('#ty').onchange = () => {
@@ -385,9 +506,8 @@ async function viewEval({ id, clientId }) {
       replan();
     };
     $$('[data-flag]').forEach(cb => cb.onchange = () => {
-      const f = new Set(E.ev.health_flags || []); cb.checked ? f.add(cb.dataset.flag) : f.delete(cb.dataset.flag); E.ev.health_flags = [...f];
-      E.tests.forEach(t => { const hit = (TESTS[t.testId].skipFor || []).some(x => E.ev.health_flags.includes(x)); if (hit) { t.skipped = true; t.skipReason = 'Health or injury flag'; } });
-      replan();
+      const f = new Set(flags()); cb.checked ? f.add(cb.dataset.flag) : f.delete(cb.dataset.flag); E.ev.health_flags = [...f];
+      applyFlags(); rerender();
     });
     $$('[data-addon]').forEach(cb => cb.onchange = () => {
       const s = new Set(E.ev.addons); cb.checked ? s.add(cb.dataset.addon) : s.delete(cb.dataset.addon);
@@ -395,22 +515,39 @@ async function viewEval({ id, clientId }) {
       replan();
     });
     $$('#main textarea, #main input:not([data-i]):not([data-set]):not([type=checkbox])').forEach(el => el.addEventListener('change', () => { collectSetup(); saveDraft(E); }));
-    $$('[data-skip]').forEach(cb => cb.onchange = () => { const t = E.tests[+cb.dataset.skip]; t.skipped = cb.checked; t.skipReason = cb.checked ? (t.skipReason || SKIP_REASONS[5]) : ''; collectSetup(); saveDraft(E); render(); });
+    $$('[data-skip]').forEach(cb => cb.onchange = () => {
+      const t = E.tests[+cb.dataset.skip];
+      t.skipped = cb.checked;
+      if (cb.checked) { t.skipReason = t.skipReason || SKIP_REASONS[5]; t.auto = false; }
+      else { if (t.auto) t.override = true; t.auto = false; t.skipReason = ''; }
+      rerender();
+    });
     $$('[data-skipreason]').forEach(s => s.onchange = () => { E.tests[+s.dataset.skipreason].skipReason = s.value; saveDraft(E); });
-    $$('[data-ver]').forEach(s => s.onchange = () => { E.tests[+s.dataset.ver].version = s.value; refresh(+s.dataset.ver); });
+    $$('[data-fail]').forEach(cb => cb.onchange = () => {
+      const t = E.tests[+cb.dataset.fail];
+      t.failed = cb.checked;
+      t.extra = cb.checked ? { version: 'easier', values: {} } : null;
+      if (cb.checked) t.modified = false;
+      rerender();
+    });
+    $$('[data-harder]').forEach(cb => cb.onchange = () => { const t = E.tests[+cb.dataset.harder]; t.extra = cb.checked ? { version: 'harder', values: {} } : null; rerender(); });
     $$('[data-mod]').forEach(s => s.onchange = () => { E.tests[+s.dataset.mod].modified = s.checked; refresh(+s.dataset.mod); });
     $$('[data-set]').forEach(s => s.onchange = () => { E.tests[+s.dataset.set].setting = s.value; saveDraft(E); });
-    $$('[data-i][data-k]').forEach(inp => {
-      const handler = () => {
-        const t = E.tests[+inp.dataset.i];
-        const T = TESTS[t.testId];
-        if (inp.dataset.text) t.values[inp.dataset.k] = inp.value;
-        else if (T.stations) t.values[inp.dataset.k] = inp.value === '' ? '' : Number(inp.value);
-        else { const v = parseField(T, inp.value); t.values[inp.dataset.k] = v == null ? '' : v; inp.setAttribute('aria-invalid', inp.value && v == null ? 'true' : 'false'); }
-        refresh(+inp.dataset.i);
-      };
-      inp.addEventListener('input', handler); inp.addEventListener('change', handler);
-    });
+    const onInput = (inp, apply) => { const h = () => { apply(); refresh(+inp.dataset.i); }; inp.addEventListener('input', h); inp.addEventListener('change', h); };
+    $$('[data-i][data-k]').forEach(inp => onInput(inp, () => {
+      const t = E.tests[+inp.dataset.i];
+      const T = TESTS[t.testId];
+      if (inp.dataset.text) t.values[inp.dataset.k] = inp.value;
+      else if (T.stations) t.values[inp.dataset.k] = inp.value === '' ? '' : Number(inp.value);
+      else { const v = parseField(T, inp.value); t.values[inp.dataset.k] = v == null ? '' : v; inp.setAttribute('aria-invalid', inp.value && v == null ? 'true' : 'false'); }
+    }));
+    $$('[data-i][data-x]').forEach(inp => onInput(inp, () => {
+      const t = E.tests[+inp.dataset.i];
+      const sp = versionSpec(t.testId, t.extra.version);
+      const v = parseField({ unit: sp.unit }, inp.value);
+      t.extra.values[inp.dataset.x] = v == null ? '' : v;
+      inp.setAttribute('aria-invalid', inp.value && v == null ? 'true' : 'false');
+    }));
     $('#save').onclick = () => persist(false);
     $('#go').onclick = () => persist(true);
     const del = $('#del'); if (del) del.onclick = async () => {
@@ -425,14 +562,19 @@ async function viewEval({ id, clientId }) {
     collectSetup();
     const out = $('#out');
     const problems = [];
-    E.tests.forEach((t, i) => { if (!t.skipped) { const p = validate(t.testId, t.values); if (p.length) problems.push(`${String(i + 1).padStart(2, '0')} ${TESTS[t.testId].name}: ${p[0]}`); } });
+    if (!E.ev.staff_id) problems.push('Pick who’s testing (top of Setup).');
+    E.tests.forEach((t, i) => { if (!t.skipped) { const p = validateRow({ testId: t.testId, values: t.values, failed: t.failed, extra: t.extra }); if (p.length) problems.push(`${String(i + 1).padStart(2, '0')} ${TESTS[t.testId].name}: ${p[0]}`); } });
     if (E.ev.eval_date > todayISO()) problems.unshift('The test date is in the future.');
-    if (problems.length) { out.innerHTML = `<div class="msg err" role="alert">Finish or skip these tests before saving:<ul>${problems.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>`; return; }
+    if (problems.length) { out.innerHTML = `<div class="msg err" role="alert">Fix these before saving:<ul>${problems.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>`; return; }
     if (!E.tests.some(t => !t.skipped)) { out.innerHTML = errBox('Record at least one test.'); return; }
+    rememberStaff(E.ev.staff_id);
     const a = age();
     const results = E.tests.filter(t => !t.skipped).map((t, i) => {
-      const r = TESTS[t.testId].stations ? { status: 'tracked', band: null } : rate({ age: a, sex: client.sex, pronouns: client.pronouns }, { testId: t.testId, values: t.values, version: t.version, modified: t.modified });
-      return { sort: i, test_id: t.testId, version: t.version, modified: !!t.modified, setting: t.setting || '', vals: t.values, display: displayResult(t.testId, t.values), status: r.status, band: r.band };
+      const T = TESTS[t.testId];
+      const r = T.stations ? { status: 'tracked', band: null } : rate({ age: a, sex: client.sex, pronouns: client.pronouns }, { testId: t.testId, values: t.values, failed: t.failed, modified: t.modified });
+      const vals = t.failed ? {} : Object.fromEntries(Object.entries(t.values).filter(([, v]) => v !== '' && v != null));
+      return { sort: i, test_id: t.testId, failed: !!t.failed, extra: t.extra || null, modified: !!t.modified && !t.failed, setting: t.setting || '', vals,
+        display: t.failed ? 'Not yet' : displayResult(t.testId, vals), status: r.status, band: r.band };
     });
     const ev = { ...E.ev, age_years: a, skipped: E.tests.filter(t => t.skipped).map(t => ({ test_id: t.testId, reason: t.skipReason })) };
     delete ev._results;
@@ -457,7 +599,8 @@ async function viewReview(id) {
   const client = e.client;
   const history = await store.clientEvaluations(client.id);
   const base = e.baseline_id ? history.find(h => h.id === e.baseline_id) : null;
-  const loaded = { evaluation: e, client, results: e.results, baseline: base ? { evaluation: base, results: base.results } : null, profile: { full_name: profile.full_name, credential: profile.credential } };
+  const loaded = { evaluation: e, client, results: e.results, baseline: base ? { evaluation: base, results: base.results } : null, profile: staffById(e.staff_id) };
+  const signer = staffById(e.staff_id);
   let report = e.report || null;
   let notice = '';
 
@@ -473,7 +616,7 @@ async function viewReview(id) {
         <div class="preview-wrap"><iframe id="pv" title="Report preview"></iframe></div>
       </div>
       <div class="sticky-actions"><div id="out" aria-live="polite"></div><div class="actions">
-        ${report ? `<button class="btn primary" id="send">${e.status === 'sent' ? 'Send again' : e.status === 'failed' ? 'Send again' : 'Send to my email'}</button>
+        ${report ? `<button class="btn primary" id="send">${e.status === 'sent' ? 'Send again' : e.status === 'failed' ? 'Send again' : `Email to ${esc(signer.full_name ? signer.full_name.split(' ')[0] : 'the tester')}`}</button>
         <button class="btn" id="dl">Download PDF</button><button class="btn" id="rewrite">Rewrite with AI</button>` : ''}
       </div></div>`);
     preview(data); warnings(data);
@@ -488,9 +631,9 @@ async function viewReview(id) {
     const ta = (k, i, v, rows = 4) => `<textarea data-k="${k}" data-i="${i}" rows="${rows}">${esc(v)}</textarea>`;
     return `<section class="card stack"><h2>Why we test</h2>${(report.why_we_test || []).map((p, i) => ta('why_we_test', i, p, 5)).join('')}</section>
       <section class="card stack"><h2>The full breakdown</h2>${data.tests.map((t, i) => `<div><label class="para-label">${t.number} · ${esc(t.name)} — <span class="res">${esc(t.result)}</span>
-        ${t.rating && t.rating.status !== 'tracked' ? ` <span class="band ${t.rating.status}" title="Shown to you only">${esc(t.rating.label)}</span>` : ''}</label>${ta('tests', i, report.tests[i] || '')}</div>`).join('')}</section>
+        ${t.failed ? ' <span class="band fail">FAIL</span>' : t.rating && t.rating.status !== 'tracked' ? ` <span class="band ${t.rating.status}" title="${t.printComparison ? 'Printed on the report' : 'Shown to you only'}">${esc(t.rating.label)}</span>` : ''}</label>${ta('tests', i, report.tests[i] || '')}</div>`).join('')}</section>
       <section class="card stack"><h2>Coach’s focus</h2>${(report.coach_focus || []).map((p, i) => ta('coach_focus', i, p, 5)).join('')}
-        <p class="hint">Signed: ${esc([profile.full_name, profile.credential].filter(Boolean).join(', '))} — Total Form Fitness, White Plains</p></section>
+        <p class="hint">Signed: ${esc([signer.full_name, signer.credential].filter(Boolean).join(', ')) || '<b>No tester picked</b>'} — Total Form Fitness, White Plains</p></section>
       <div id="warn"></div>`;
   }
 
@@ -568,13 +711,19 @@ async function viewReview(id) {
 
 // ── Demo data ────────────────────────────────────────────────────────────────
 async function seedDemo() {
+  const eddy = await store.saveStaff({ full_name: 'Eddy Paez', credential: 'NASM-CPT', email: 'eddy@totalformfitness.com', active: true });
+  await store.saveStaff({ full_name: 'Jordan Reyes', credential: 'CSCS', email: 'jordan@totalformfitness.com', active: true });
   const mila = await store.saveClient({ name: 'Mila Kostel', dob: '2012-06-15', sex: 'female', pronouns: 'she/her', sport: 'soccer', position: 'Midfielder', guardian_name: 'Ana Kostel', guardian_consent_at: '2026-10-28' });
   await store.saveClient({ name: 'Robert Hale', dob: '1954-03-02', sex: 'male', pronouns: 'he/him', sport: 'general', position: '' });
-  const vals = { grip: { r: 58, l: 54 }, broad_jump: { v: 62 }, situps: { v: 21 }, flexed_arm_hang: { v: 9.4 }, pushups_90: { v: 14 }, shuttle_10x5: { v: 21.3 }, shuttle_5105: { r: 5.6, l: 5.8 }, sprint_10_20: { s10: 2.05, s20: 3.62 }, copenhagen: { r: 28, l: 22 } };
+  const vals = { grip: { r: 58, l: 54 }, broad_jump: { v: 62 }, situps: { v: 21 }, flexed_arm_hang: { v: 9.4 }, pushups_90: null, shuttle_10x5: { v: 21.3 }, shuttle_5105: { r: 5.6, l: 5.8 }, sprint_10_20: { s10: 2.05, s20: 3.62 }, copenhagen: { r: 28, l: 22 } };
   const a = ageOn(mila.dob, '2026-10-30');
-  const results = Object.entries(vals).map(([tid, v], i) => { const r = rate({ age: a, sex: 'female', pronouns: 'she/her' }, { testId: tid, values: v, version: 'standard' });
-    return { sort: i, test_id: tid, version: 'standard', modified: false, setting: '', vals: v, display: displayResult(tid, v), status: r.status, band: r.band }; });
-  const ev = await store.saveEvaluation({ client_id: mila.id, eval_date: '2026-10-30', eval_type: 'Baseline', baseline_id: null, age_years: a, sport: 'soccer', position: 'Midfielder',
+  const results = Object.entries(vals).map(([tid, v], i) => {
+    const failed = v == null;
+    const extra = failed ? { version: 'easier', values: { v: 9 } } : null;
+    const r = rate({ age: a, sex: 'female', pronouns: 'she/her' }, { testId: tid, values: v || {}, failed });
+    return { sort: i, test_id: tid, failed, extra, modified: false, setting: '', vals: v || {}, display: failed ? 'Not yet' : displayResult(tid, v), status: r.status, band: r.band };
+  });
+  const ev = await store.saveEvaluation({ client_id: mila.id, staff_id: eddy.id, eval_date: '2026-10-30', eval_type: 'Baseline', baseline_id: null, age_years: a, sport: 'soccer', position: 'Midfielder',
     addons: ['sprint_10_20', 'copenhagen'], health_flags: [], warmup: '5 min bike, dynamic hips, 2 build-up runs', modifications: '', coach_notes: 'Main goal this season is a quicker first step. Old left ankle sprain from last spring, fully cleared.', next_checkin: 'a re-test after Session 10', skipped: [] }, results);
   await store.generate(ev.id);
   await store.send(ev.id);

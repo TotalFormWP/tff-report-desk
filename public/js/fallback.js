@@ -92,6 +92,40 @@ const TEXT = {
 };
 
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+// "What it shows" for the report: one fixed sentence per test.
+export function whatItShows(testId) {
+  return (TEXT[testId] || ['Measures an important part of overall fitness.'])[0];
+}
+
+// "Why it matters": the benefit of being good at it, for this client's sport (or daily life).
+export function whyItMatters(testId, sportKey, age) {
+  const whyMap = (TEXT[testId] || [null, {}])[1];
+  const fam = family(sportKey, age);
+  let line = whyMap[fam] || whyMap.general || '';
+  if (SPORT_WORD[sportKey]) line = line.replace(/the sport/g, SPORT_WORD[sportKey]);
+  return line;
+}
+
+function resultSentence(t, data, name, p, retest) {
+  let out = '';
+  if (t.movementLines) {
+    const clean = t.movementLines.filter(l => /clean and controlled/.test(l)).map(l => l.split(':')[0].toLowerCase());
+    const work = t.movementLines.filter(l => !/clean and controlled/.test(l)).map(l => l.split(':')[0].toLowerCase());
+    if (clean.length) out += `${cap(listText(clean))} ${clean.length > 1 ? 'were' : 'was'} clean and controlled. `;
+    if (work.length) out += `${cap(listText(work))} ${work.length > 1 ? 'are' : 'is'} where we'll focus first.`;
+    if (!out) out = 'We will build on these patterns from here.';
+  } else if (t.failed) {
+    out = `Not there yet on the standard version, so we recorded the easier one to give ${p.obj} a number to beat. Getting to the full version is a clear goal for this block.`;
+  } else if (t.printComparison && t.rating && t.rating.wording) {
+    out = `That's ${t.rating.wording}.`;
+  } else if (!retest) {
+    out = `This is ${p.pos} starting number, and it's the one we'll measure progress against.`;
+  }
+  if (!t.failed && t.extraLine) out += ` The standard test was comfortable, so we also recorded the harder version.`;
+  if (retest && t.change) out += ' ' + (t.change.firstPass ? `${name} passed the standard version for the first time, a real milestone.` : changeSentence(t));
+  return out.replace(/\s+/g, ' ').trim() || 'This result gives us a clear starting point.';
+}
 const first = n => String(n || '').trim().split(/\s+/)[0] || 'They';
 
 export function fallbackReport(data) {
@@ -108,24 +142,9 @@ export function fallbackReport(data) {
     ? `We ran ${name} back through the same ${WORDS[n] || n} stations covering ${catText}. The point of a re-test is to see honestly how far ${p.sub} ${p.sub === 'they' ? 'have' : 'has'} come since the baseline, so the next block of training builds on what is working and targets what still needs attention.`
     : `We ran ${name} through ${WORDS[n] || n} stations covering ${catText}. The goal isn't a passing grade on any one test — it's an honest read on where ${p.sub} ${be} starting today, so ${p.pos} training plan matches what ${p.sub} actually ${p.sub === 'they' ? 'need' : 'needs'}. We'll run this same battery again at a future re-test, which is when these numbers start to mean something.`];
 
-  const tests = data.tests.map(t => {
-    const [measures, whyMap] = TEXT[t.testId] || ['Measures an important part of overall fitness.', {}];
-    let whyLine = whyMap[fam] || whyMap.general || '';
-    if (SPORT_WORD[data.sportKey] && !whyMap[fam] && fam !== 'general') whyLine = whyLine.replace(/the sport/g, SPORT_WORD[data.sportKey]);
-    let result = '';
-    if (t.movementLines) {
-      const clean = t.movementLines.filter(l => /clean and controlled/.test(l)).map(l => l.split(':')[0].toLowerCase());
-      const work = t.movementLines.filter(l => !/clean and controlled/.test(l)).map(l => l.split(':')[0].toLowerCase());
-      if (clean.length) result += `${cap(listText(clean))} ${clean.length > 1 ? 'were' : 'was'} clean and controlled. `;
-      if (work.length) result += `${cap(listText(work))} ${work.length > 1 ? 'are' : 'is'} where we'll focus first.`;
-    } else if (t.rating && t.rating.wording) {
-      result = `${name}'s result is ${t.rating.wording}.`;
-    } else if (!retest) {
-      result = `This is ${p.pos} starting number, and it's the one we'll measure progress against.`;
-    }
-    if (retest && t.change) result += ' ' + changeSentence(t);
-    return [measures, whyLine, result].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
-  });
+  // The report prints "What it shows" and "Why it matters" from fixed text; this is only the
+  // personal part: the client's own result.
+  const tests = data.tests.map(t => resultSentence(t, data, name, p, retest));
 
   const lc = t => t.name.replace(/\b([A-Z])([a-z])/g, (m, a, b) => a.toLowerCase() + b);
   const strong = data.tests.filter(t => t.rating && ['excellent', 'above', 'above_range', 'above_avg', 'average_plus'].includes(t.rating.band)).map(lc);
@@ -149,6 +168,7 @@ const UNIT_WORD = { lb: ['pound', 'pounds'], reps: ['rep', 'reps'], s: ['second'
 function changeSentence(t) {
   const c = t.change;
   if (!c || c.diff === 0) return 'That matches the baseline result.';
+  if (c.pct == null && c.text) return `${c.text}.`;
   const unit = (TESTS[t.testId] || {}).unit;
   const lower = (TESTS[t.testId] || {}).better === 'lower';
   const amt = Math.round(Math.abs(c.diff) * 100) / 100;

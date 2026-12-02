@@ -9,7 +9,7 @@
 // Once a day a scheduled ping keeps the free Supabase project from pausing.
 
 import { assembleReportData, buildReportHTML, reportFileName } from '../public/js/report.js';
-import { validate, TESTS } from '../public/js/catalog.js';
+import { validateRow, TESTS } from '../public/js/catalog.js';
 import { writeReport, numberWarnings, FriendlyError } from './ai.js';
 import { renderPdf } from './pdf.js';
 import { sendReportEmail } from './email.js';
@@ -28,7 +28,7 @@ function checkResults(results) {
   if (!results.length) throw new FriendlyError('Add at least one completed test before writing the report.');
   for (const r of results) {
     if (!TESTS[r.test_id]) throw new FriendlyError(`Unknown test "${r.test_id}". Remove it and try again.`);
-    const problems = validate(r.test_id, r.vals);
+    const problems = validateRow({ testId: r.test_id, values: r.vals, failed: r.failed, extra: r.extra });
     if (problems.length) throw new FriendlyError(`${TESTS[r.test_id].name}: ${problems[0]}. Fix it before writing the report.`);
   }
 }
@@ -65,6 +65,7 @@ async function send(env, token, user, id) {
   try {
     built = await buildPdf(env, token, id);
     const { loaded, data, pdf } = built;
+    // To the staff member who ran it, with a copy to the shared TFF inbox (the login's email).
     const to = [...new Set([loaded.profile.email, user.email].filter(Boolean))];
     await sendReportEmail(env, {
       to, trainerName: loaded.profile.full_name, clientName: data.clientName, typeLabel: data.typeLabel,

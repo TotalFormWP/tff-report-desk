@@ -5,8 +5,8 @@ export const profile = { full_name: 'Eddy Paez', credential: 'NASM-CPT', email: 
 
 function res(evalId, list) {
   return list.map(([test_id, vals, extra = {}], i) => ({
-    id: `${evalId}-${i}`, evaluation_id: evalId, sort: i, test_id, vals, version: 'standard', modified: false,
-    display: displayResult(test_id, vals), ...extra,
+    id: `${evalId}-${i}`, evaluation_id: evalId, sort: i, test_id, vals, failed: false, extra: null, modified: false,
+    display: extra.failed ? 'Not yet' : displayResult(test_id, vals), ...extra,
   }));
 }
 
@@ -15,13 +15,13 @@ export const teen = {
   baseline: { id: 'e1', eval_date: '2026-10-30', eval_type: 'Baseline', age_years: 14, sport: 'soccer', position: 'Midfielder', coach_notes: 'Main goal this season is a quicker first step. Old left ankle sprain from last spring, fully cleared.', next_checkin: 'a re-test after Session 10' },
   baselineResults: () => res('e1', [
     ['grip', { r: 58, l: 54 }], ['broad_jump', { v: 62 }], ['situps', { v: 21 }], ['flexed_arm_hang', { v: 9.4 }],
-    ['pushups_90', { v: 14 }], ['shuttle_10x5', { v: 21.3 }], ['shuttle_5105', { r: 5.6, l: 5.8 }],
+    ['pushups_90', {}, { failed: true, extra: { version: 'easier', values: { v: 9 } } }], ['shuttle_10x5', { v: 21.3 }], ['shuttle_5105', { r: 5.6, l: 5.8 }],
     ['sprint_10_20', { s10: 2.05, s20: 3.62 }], ['copenhagen', { r: 28, l: 22 }],
   ]),
   retest: { id: 'e2', eval_date: '2027-01-29', eval_type: 'Re-Test', baseline_id: 'e1', age_years: 14, sport: 'soccer', position: 'Midfielder', coach_notes: 'Ankle is holding up well. Next block: more single-leg power and deceleration work.', next_checkin: 'the spring re-test' },
   retestResults: () => res('e2', [
-    ['grip', { r: 63, l: 60 }], ['broad_jump', { v: 66 }], ['situps', { v: 24 }], ['flexed_arm_hang', { v: 12.8 }],
-    ['pushups_90', { v: 17 }], ['shuttle_10x5', { v: 20.6 }], ['shuttle_5105', { r: 5.4, l: 5.5 }],
+    ['grip', { r: 63, l: 60 }], ['broad_jump', { v: 66 }], ['situps', { v: 24 }, { extra: { version: 'harder', values: { v: 17 } } }], ['flexed_arm_hang', { v: 12.8 }],
+    ['pushups_90', { v: 6 }], ['shuttle_10x5', { v: 20.6 }], ['shuttle_5105', { r: 5.4, l: 5.5 }],
     ['sprint_10_20', { s10: 1.98, s20: 3.51 }], ['copenhagen', { r: 34, l: 31 }],
   ]),
 };

@@ -236,3 +236,71 @@ test('change since baseline points the right way', () => {
   assert.equal(d.improved, false);
   assert.equal(d.pct, -10);
 });
+
+// ── Dec 2 changes: injury flags, pass/fail, progressions, what's typical ─────
+import { flaggedOut, flagReason, validateRow, rowChange, standardsFor, printsComparison, displayExtra, HEALTH_FLAGS as FLAGS } from '../public/js/catalog.js';
+
+test('flagging a body area removes every test that loads it', () => {
+  const ids = Object.keys(TESTS);
+  const out = f => ids.filter(t => flaggedOut(t, [f]));
+  for (const t of ['flexed_arm_hang', 'pushups_90', 'pushups', 'plank', 'pullups', 'rot_throw', 'chest_pass', 'arm_curl', 'back_scratch']) assert.ok(out('shoulder').includes(t), t);
+  for (const t of ['broad_jump', 'sl_broad_jump', 'shuttle_10x5', 'shuttle_5105', 'sprint_10_20', 'treadmill_mile', 'sls_open', 'sls_closed']) assert.ok(out('ankle_foot').includes(t), t);
+  for (const t of ['situps', 'back_ext_hold', 'nordic', 'rower_1000', 'rot_throw']) assert.ok(out('low_back').includes(t), t);
+  assert.ok(!out('shoulder').includes('grip'));
+  assert.deepEqual(out('balance'), []);
+  // Medical clearance keeps grip and the movement assessment; concussion also drops the step test.
+  const clear = ids.filter(t => !flaggedOut(t, ['clearance']));
+  assert.ok(clear.includes('grip') && clear.includes('movement_full'));
+  assert.ok(flaggedOut('step_2min', ['concussion']) && !flaggedOut('step_2min', ['clearance']));
+  assert.match(flagReason('plank', ['shoulder', 'low_back']), /shoulder, lower back/);
+  assert.equal(FLAGS.length, 11);
+});
+
+test('a FAIL needs the easier version, and a progression must be complete', () => {
+  assert.deepEqual(validateRow({ testId: 'pushups_90', values: {}, failed: true, extra: { version: 'easier', values: { v: 9 } } }), []);
+  assert.match(validateRow({ testId: 'pushups_90', values: {}, failed: true, extra: null })[0], /easier version/);
+  assert.match(validateRow({ testId: 'pushups_90', values: {}, failed: true, extra: { version: 'easier', values: { v: '' } } })[0], /missing/);
+  assert.deepEqual(validateRow({ testId: 'situps', values: { v: 24 }, failed: false, extra: { version: 'harder', values: { v: 17 } } }), []);
+  assert.match(validateRow({ testId: 'plank', values: { v: 120 }, failed: false, extra: { version: 'harder', values: { r: 40 } } })[0], /missing/);
+  const failRate = rate({ age: 14, sex: 'female', pronouns: 'she/her' }, { testId: 'pushups_90', values: {}, failed: true });
+  assert.equal(failRate.status, 'fail');
+  assert.ok(!printsComparison('pushups_90', failRate));
+  // Still a FAIL for a child under 10 (the fail isn't a norm).
+  assert.equal(rate({ age: 8, sex: 'male', pronouns: 'he/him' }, { testId: 'pushups_90', values: {}, failed: true }).status, 'fail');
+  assert.equal(displayExtra('pushups_90', { version: 'easier', values: { v: 9 } }).endsWith('9 reps'), true);
+});
+
+test('pass/fail change since baseline', () => {
+  const failed = { failed: true, extra: { version: 'easier', values: { v: 9 } } };
+  assert.equal(rowChange('pushups_90', { vals: { v: 6 }, failed: false }, failed).text, 'Passed the standard version for the first time');
+  assert.equal(rowChange('pushups_90', { failed: true, extra: { version: 'easier', values: { v: 12 } } }, failed).text, '+3 on the easier version');
+  assert.match(rowChange('pushups_90', failed, { vals: { v: 6 }, failed: false }).text, /Couldn’t complete/);
+  assert.equal(rowChange('situps', { vals: { v: 24 } }, { vals: { v: 21 } }).diff, 3);
+});
+
+test('what’s typical matches the norm tables and never invents a standard', () => {
+  const g = standardsFor('grip', 14, 'female');
+  assert.equal(g.status, 'rated5');
+  assert.equal(g.bands.length, 5);
+  const bj = standardsFor('broad_jump', 14, 'female');
+  assert.match(bj.typical, /ft .* in to .* ft/);
+  assert.equal(standardsFor('pushups_90', 14, 'female').typical, '10 reps (average)');
+  assert.equal(standardsFor('plank', 30, 'male').status, 'tracked');
+  assert.equal(standardsFor('back_ext_hold', 30, 'male').status, 'tracked');
+  assert.equal(standardsFor('grip', 8, 'male').status, 'tracked');
+  assert.equal(standardsFor('grip', 30, 'unspecified').status, 'tracked');
+  assert.equal(standardsFor('chair_stand', 72, 'male').status, 'rated3');
+  assert.equal(standardsFor('chair_stand', 55, 'male').status, 'tracked');
+  // Every test returns something usable, with no gaps.
+  for (const id of Object.keys(TESTS)) for (const age of [10, 14, 17, 30, 55, 72]) for (const sex of ['female', 'male']) {
+    const s = standardsFor(id, age, sex);
+    assert.ok(s.status === 'tracked' ? s.note : s.typical && s.source, `${id} ${age} ${sex}`);
+  }
+});
+
+test('only accurate published studies print on the report', () => {
+  const r = { status: 'rated5', band: 'average' };
+  assert.ok(printsComparison('grip', r));
+  assert.ok(!printsComparison('pushups_90', { status: 'rated3', band: 'within_range' }));
+  assert.ok(!printsComparison('plank', { status: 'tracked' }));
+});
