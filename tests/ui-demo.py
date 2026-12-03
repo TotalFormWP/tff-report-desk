@@ -1,0 +1,161 @@
+"""End-to-end click-through of the trainer site in demo mode (no accounts needed).
+Usage: python3 tests/ui-demo.py <base_url> <screenshot_dir>"""
+import sys, os
+from playwright.sync_api import sync_playwright, expect
+
+BASE, OUT = sys.argv[1], sys.argv[2]
+os.makedirs(OUT, exist_ok=True)
+errors = []
+
+def shot(page, name):
+    page.screenshot(path=f'{OUT}/{name}.png', full_page=False)
+
+with sync_playwright() as p:
+    b = p.chromium.launch()
+    page = b.new_page(viewport={'width': 1280, 'height': 900})
+    page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+    page.on('console', lambda m: errors.append(f'console {m.type}: {m.text}') if m.type == 'error' and 'fonts.g' not in m.text else None)
+    page.goto(f'{BASE}/?demo#/')
+    expect(page.get_by_role('heading', name='Evaluations')).to_be_visible(timeout=15000)
+    expect(page.get_by_text('Eddy Paez')).to_be_visible()  # who tested shows on the list
+    expect(page.get_by_text('Mila Kostel')).to_be_visible()
+    shot(page, '01-list')
+
+    # 1. Re-test for Mila: baseline loads automatically.
+    page.goto(f'{BASE}/?demo#/clients')
+    page.locator('li', has_text='Mila Kostel').get_by_role('link', name='Evaluate').click()
+    expect(page.get_by_role('heading', name='Re-test · Mila Kostel')).to_be_visible()
+    expect(page.get_by_text('Comparing with the baseline')).to_be_visible()
+    # Shared login: tester remembered from the last pick? None yet in this browser, so pick one.
+    page.select_option('#who', label='Eddy Paez')
+    # What's typical shows before anything is entered.
+    expect(page.locator('.trow').nth(0).locator('.typical')).to_contain_text('girls age 14')
+    expect(page.locator('.trow').nth(4).locator('.typical')).to_contain_text('10 reps (average)')
+    shot(page, '02-retest-top')
+
+    # Half-filled grip (right only) must block saving.
+    page.fill('#f0-r', '63')
+    page.get_by_role('button', name='Save', exact=True).click()
+    expect(page.get_by_text('Fix these before saving')).to_be_visible()
+    expect(page.locator('#out')).to_contain_text('Best left (lb) is missing')
+
+    # Fill every test.
+    vals = {'#f0-l': '60', '#f1-v': '66', '#f2-v': '24', '#f3-v': '12.8', '#f4-v': '17', '#f5-v': '20.6',
+            '#f6-r': '5.4', '#f6-l': '5.5', '#f7-s10': '1.98', '#f7-s20': '3.51', '#f8-r': '34', '#f8-l': '31'}
+    for sel, v in vals.items():
+        page.fill(sel, v)
+    expect(page.locator('#band0')).to_contain_text('Above average for a 14-year-old girl')
+    expect(page.locator('#band0')).to_contain_text('since baseline')
+    expect(page.locator('#band0')).to_contain_text('printed on the report')
+    expect(page.locator('#band6')).to_contain_text('Tracked')
+    expect(page.locator('#band4')).to_contain_text('PASS')
+    expect(page.locator('#band4')).to_contain_text('Passed the standard version for the first time')
+    expect(page.locator('#band4')).to_contain_text('shown to you only')
+    # Progression: sit-ups too easy, so add the harder version.
+    page.check('[data-harder="2"]')
+    page.fill('#x2-v', '17')
+    expect(page.locator('#band2')).to_contain_text('+ ')
+    # FAIL on the flexed-arm hang needs the dead hang recorded; then undo it.
+    page.check('[data-fail="3"]')
+    expect(page.locator('#band3')).to_contain_text('Seconds held is missing')
+    page.get_by_role('button', name='Save', exact=True).click()
+    expect(page.locator('#out')).to_contain_text('Flexed-Arm Hang')
+    page.fill('#x3-v', '20')
+    expect(page.locator('#band3')).to_contain_text('FAIL')
+    shot(page, '03a-fail')
+    page.uncheck('[data-fail="3"]')
+    page.fill('#f3-v', '12.8')
+    shot(page, '03-retest-filled')
+    page.fill('#cn', 'Ankle is holding up well. Next block: more single-leg power and deceleration work.')
+    page.get_by_role('button', name='Save & write report').click()
+
+    # 2. Review: text written, preview shown, numbers checked, rating shown to trainer only.
+    expect(page.get_by_role('heading', name='Review report')).to_be_visible()
+    expect(page.locator('#editor textarea').first).to_be_visible(timeout=15000)
+    expect(page.locator('#warn')).to_be_visible()
+    frame = page.frame_locator('#pv')
+    expect(frame.get_by_text('Progress Since Baseline')).to_be_visible(timeout=15000)
+    expect(frame.locator('.masthead .title').first).to_have_text('Post Evaluation Report')
+    html = page.locator('#pv').get_attribute('srcdoc')
+    body = html.split('<script>')[0].split('<div id="src">')[1]
+    for bad in ['Tracked', 'FAIL', 'shown to you only']:
+        assert bad not in body, f'report contains {bad}'
+    # Comparisons print only for tests backed by solid published studies (grip yes, push-ups no).
+    expect(frame.locator('.row', has_text='Grip Strength').locator('.cmp')).to_be_visible()
+    expect(frame.locator('.row', has_text='Push-Up').locator('.cmp')).to_have_count(0)
+    # Invented number gets flagged live.
+    ta = page.locator('#editor textarea[data-k="tests"]').first
+    ta.fill(ta.input_value() + ' She is in the 92nd percentile.')
+    expect(page.locator('#warn')).to_contain_text('92')
+    expect(page.get_by_text('Signed: Eddy Paez, NASM-CPT')).to_be_visible()
+    expect(frame.get_by_text('What it shows').first).to_be_visible()
+    expect(frame.get_by_text('Passed the standard version for the first time').first).to_be_visible()
+    shot(page, '04-review')
+    page.get_by_role('button', name='Email to Eddy').click()
+    expect(page.get_by_text('On its way')).to_be_visible()
+    shot(page, '05-sent')
+
+    # 3. New minor client without consent is blocked; adding consent fixes it.
+    page.goto(f'{BASE}/?demo#/client/new')
+    page.fill('#nm', 'Leo Park'); page.fill('#dob', '2015-04-02')
+    page.select_option('#sex', 'male'); page.select_option('#pr', 'he/him'); page.select_option('#sp', 'baseball')
+    expect(page.locator('#minor')).to_be_visible()
+    page.get_by_role('button', name='Save client').click()
+    page.get_by_role('link', name='Start evaluation').click()
+    expect(page.get_by_text('Record parent or guardian consent')).to_be_visible()
+    page.select_option('#who', label='Eddy Paez')
+    page.fill('#f0-r', '40'); page.fill('#f0-l', '38')
+    for i in range(1, 12):
+        if page.locator(f'[data-skip="{i}"]').count():
+            page.check(f'[data-skip="{i}"]')
+    page.get_by_role('button', name='Save', exact=True).click()
+    expect(page.locator('#out')).to_contain_text('consent')
+    shot(page, '06-minor-blocked')
+
+    # 4. Older adult: Senior Fitness Test ratings and movement assessment.
+    page.goto(f'{BASE}/?demo#/clients')
+    page.locator('li', has_text='Robert Hale').get_by_role('link', name='Evaluate').click()
+    expect(page.get_by_text('Older adult, 60+')).to_be_visible()
+    page.fill('#f2-v', '13')
+    expect(page.locator('#band2')).to_contain_text('Within the normal range for men 70–74')
+    page.check('[data-flag="shoulder"]')
+    expect(page.locator('.trow.skipped', has_text='30-Second Arm Curl')).to_be_visible()
+    expect(page.locator('.trow.skipped', has_text='Back Scratch')).to_be_visible()
+    expect(page.get_by_text('Removed for the flagged areas')).to_be_visible()
+    # Movement push and pull stations are removed, not scored.
+    expect(page.locator('.station.skipped', has_text='Push')).to_be_visible()
+    expect(page.locator('.station.skipped', has_text='Pull')).to_be_visible()
+    # Trainer can put a test back.
+    row = page.locator('.trow.skipped', has_text='Back Scratch')
+    row.locator('[data-skip]').click()
+    expect(page.locator('.trow:not(.skipped)', has_text='Back Scratch')).to_be_visible()
+    page.uncheck('[data-flag="shoulder"]')
+    expect(page.locator('.trow:not(.skipped)', has_text='30-Second Arm Curl')).to_be_visible()
+    shot(page, '07-senior')
+
+    # 4b. Standards lookup and Staff page.
+    page.goto(f'{BASE}/?demo#/standards')
+    page.fill('#sa', '14'); page.select_option('#ss', 'female')
+    expect(page.locator('#tbl')).to_contain_text('Grip Strength')
+    expect(page.locator('#tbl')).to_contain_text('105–114 lb')
+    shot(page, '07b-standards')
+    page.goto(f'{BASE}/?demo#/staff')
+    page.fill('#fn', 'Sam Ortiz'); page.fill('#cr', 'CPT'); page.fill('#se', 'sam@totalformfitness.com')
+    page.get_by_role('button', name='Save').click()
+    expect(page.get_by_text('Sam Ortiz, CPT')).to_be_visible()
+    shot(page, '07c-staff')
+
+    # 5. Phone layout.
+    m = b.new_page(viewport={'width': 390, 'height': 844}, device_scale_factor=2)
+    m.goto(f'{BASE}/?demo#/clients')
+    m.locator('li', has_text='Mila Kostel').get_by_role('link', name='Evaluate').click()
+    expect(m.get_by_role('heading', name='Re-test · Mila Kostel')).to_be_visible()
+    overflow = m.evaluate('document.documentElement.scrollWidth > window.innerWidth + 1')
+    assert not overflow, 'horizontal scroll on phone'
+    small = m.evaluate('''[...document.querySelectorAll('button, .btn, input, select')].filter(e => e.offsetParent && e.getBoundingClientRect().height < 43 && e.type !== 'checkbox').map(e => (e.id || e.textContent || e.name).trim().slice(0, 30))''')
+    m.screenshot(path=f'{OUT}/08-phone.png')
+    b.close()
+
+print('small tap targets:', small)
+print('errors:', errors)
+print('UI DEMO PASSED')

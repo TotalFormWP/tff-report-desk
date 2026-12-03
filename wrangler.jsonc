@@ -1,0 +1,30 @@
+{
+  // Cloudflare settings for TFF Report Desk. SETUP.md says exactly what to fill in.
+  "name": "tff-report-desk",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The website files. Requests to /api/* go to the server code instead.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+
+  "ai": { "binding": "AI" },            // free AI writing (Workers AI)
+  "browser": { "binding": "BROWSER" },  // free PDF making (Browser Run, formerly Browser Rendering)
+
+  // Once a day: one tiny request so the free Supabase project never pauses.
+  "triggers": { "crons": ["17 11 * * *"] },
+
+  "vars": {
+    "SUPABASE_URL": "https://FILL-IN.supabase.co",               // FILL IN: Supabase → Project Settings → API
+    "SUPABASE_ANON_KEY": "FILL-IN",                              // FILL IN: the "anon public" key from the same page
+    "EMAIL_FROM": "TFF Reports <reports@totalformfitness.com>",
+    "AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+  }
+  // The Resend key is a secret, not a var: add it in Cloudflare → your Worker → Settings → Variables and Secrets
+  // as RESEND_API_KEY (type: Secret).
+}

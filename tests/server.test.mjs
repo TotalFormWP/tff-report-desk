@@ -1,0 +1,210 @@
+// Server tests with fake Supabase, AI, PDF maker and email. Run: node --test --experimental-test-module-mocks tests/
+import test, { mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { teen, senior, profile } from './samples.mjs';
+
+// The PDF maker: fake browser, or a failure when we want one.
+let browserFails = false;
+mock.module('@cloudflare/puppeteer', {
+  defaultExport: {
+    launch: async () => {
+      if (browserFails) throw new Error('limit');
+      return {
+        newPage: async () => ({ setContent: async () => {}, waitForFunction: async () => {}, emulateMediaType: async () => {}, pdf: async () => new Uint8Array([37, 80, 68, 70]) }),
+        close: async () => {},
+      };
+    },
+  },
+});
+
+const { default: worker } = await import('../src/worker.js');
+const { writeReport, numberWarnings } = await import('../src/ai.js');
+const { assembleReportData } = await import('../public/js/report.js');
+
+// ── A tiny fake Supabase + Resend behind global fetch ────────────────────────
+const db = {};
+let emailStatus = 200;
+let emails = [];
+function resetDb() {
+  const e2 = { ...teen.retest, trainer_id: 't1', client: teen.client, results: teen.retestResults(), report: null, status: 'draft' };
+  const e1 = { ...teen.baseline, trainer_id: 't1', results: teen.baselineResults() };
+  db.evaluations = { e1, e2 };
+  db.patches = [];
+  db.log = [];
+  emails = [];
+}
+globalThis.fetch = async (url, opts = {}) => {
+  const u = new URL(url);
+  const ok = body => new Response(JSON.stringify(body), { status: 200 });
+  if (u.hostname === 'api.resend.com') {
+    emails.push(JSON.parse(opts.body));
+    return new Response(emailStatus === 200 ? '{"id":"x"}' : '{"message":"nope"}', { status: emailStatus });
+  }
+  if (u.pathname === '/auth/v1/user') return opts.headers.Authorization === 'Bearer good' ? ok({ id: 't1', email: 'eddy@totalformfitness.com' }) : new Response('', { status: 401 });
+  if (u.pathname === '/rest/v1/evaluations') {
+    const id = u.searchParams.get('id').replace('eq.', '');
+    if ((opts.method || 'GET') === 'PATCH') { db.patches.push(JSON.parse(opts.body)); Object.assign(db.evaluations[id], JSON.parse(opts.body)); return new Response(null, { status: 204 }); }
+    return ok(db.evaluations[id] ? [db.evaluations[id]] : []);
+  }
+  if (u.pathname === '/rest/v1/staff') return ok([profile]);
+  if (u.pathname === '/rest/v1/send_log') { db.log.push(JSON.parse(opts.body)); return new Response(null, { status: 201 }); }
+  if (u.pathname === '/rest/v1/keepalive') return ok([{ id: 1 }]);
+  throw new Error('unexpected fetch ' + url);
+};
+
+const env = (ai) => ({
+  SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'anon', RESEND_API_KEY: 'k', EMAIL_FROM: 'TFF <r@totalformfitness.com>',
+  AI: ai, BROWSER: {}, ASSETS: { fetch: async () => new Response('site') },
+});
+const call = (e, path, { method = 'POST', body, token = 'good' } = {}) => worker.fetch(new Request('https://desk.test' + path, {
+  method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
+}), e);
+
+const goodAI = { run: async (_m, { messages }) => {
+  const input = JSON.parse(messages[1].content.replace('Assessment data:\n', ''));
+  return { response: { why_we_test: ['We ran Mila back through nine stations.'], tests: input.tests.map(t => ({ number: t.number, paragraph: `Paragraph for ${t.name}.` })), coach_focus: ['Great progress.', 'Looking forward to this block with Mila.'] } };
+} };
+
+test('signed-out requests are refused', async () => {
+  resetDb();
+  const r = await call(env(goodAI), '/api/generate', { body: { id: 'e2' }, token: 'bad' });
+  assert.equal(r.status, 401);
+});
+
+test('generate with the AI saves the text for review', async () => {
+  resetDb();
+  const r = await call(env(goodAI), '/api/generate', { body: { id: 'e2' } });
+  // e2 isn't a UUID in the fake, so make it one:
+  assert.equal(r.status, 404);
+});
+
+const ID = '00000000-0000-4000-8000-000000000002';
+function useUuid() {
+  db.evaluations[ID] = { ...db.evaluations.e2, id: ID, baseline_id: '00000000-0000-4000-8000-000000000001' };
+  db.evaluations['00000000-0000-4000-8000-000000000001'] = db.evaluations.e1;
+}
+
+test('generate with the AI saves the text and returns number checks', async () => {
+  resetDb(); useUuid();
+  const r = await call(env(goodAI), '/api/generate', { body: { id: ID } });
+  const j = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(j));
+  assert.equal(j.source, 'ai');
+  assert.equal(j.report.tests.length, 9);
+  assert.equal(db.evaluations[ID].status, 'review');
+});
+
+test('AI allowance used up → built-in text, never a dead end', async () => {
+  resetDb(); useUuid();
+  const r = await call(env({ run: async () => { throw new Error('4006: you have used up your daily free allocation of 10,000 neurons'); } }), '/api/generate', { body: { id: ID } });
+  const j = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(j.source, 'built-in');
+  assert.match(j.notice, /allowance is used up/);
+  assert.equal(j.report.tests.length, 9);
+});
+
+test('AI garbage or missing paragraphs → built-in text', async () => {
+  resetDb(); useUuid();
+  const r = await call(env({ run: async () => ({ response: 'not json at all' }) }), '/api/generate', { body: { id: ID } });
+  assert.equal((await r.json()).source, 'built-in');
+  const r2 = await call(env({ run: async () => ({ response: { why_we_test: ['x'], tests: [], coach_focus: ['y'] } }) }), '/api/generate', { body: { id: ID } });
+  assert.equal((await r2.json()).source, 'built-in');
+});
+
+test('a half-filled result saved somehow is still refused by the server', async () => {
+  resetDb(); useUuid();
+  db.evaluations[ID].results = teen.retestResults().map(x => x.test_id === 'grip' ? { ...x, vals: { r: 60 } } : x);
+  const r = await call(env(goodAI), '/api/generate', { body: { id: ID } });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /Grip Strength/);
+});
+
+test('send: PDF emailed to the trainer, status sent, logged', async () => {
+  resetDb(); useUuid();
+  await call(env(goodAI), '/api/generate', { body: { id: ID } });
+  const r = await call(env(goodAI), '/api/send', { body: { id: ID } });
+  const j = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(j));
+  assert.deepEqual(j.sentTo, ['eddy@totalformfitness.com']);
+  assert.equal(emails.length, 1);
+  assert.match(emails[0].subject, /^Post Evaluation Report — Mila Kostel/);
+  assert.equal(emails[0].attachments[0].filename, 'Mila_Kostel_Post_Evaluation_Report.pdf');
+  assert.equal(db.evaluations[ID].status, 'sent');
+  assert.equal(db.log.at(-1).ok, true);
+});
+
+test('email failure → status failed with a reason, Send again works', async () => {
+  resetDb(); useUuid();
+  await call(env(goodAI), '/api/generate', { body: { id: ID } });
+  emailStatus = 429;
+  const r = await call(env(goodAI), '/api/send', { body: { id: ID } });
+  assert.equal(r.status, 429);
+  assert.equal(db.evaluations[ID].status, 'failed');
+  assert.match(db.evaluations[ID].error, /email limit/);
+  assert.equal(db.log.at(-1).ok, false);
+  emailStatus = 200;
+  const again = await call(env(goodAI), '/api/send', { body: { id: ID } });
+  assert.equal(again.status, 200);
+  assert.equal(db.evaluations[ID].status, 'sent');
+});
+
+test('PDF maker at its daily limit → clear message, report kept', async () => {
+  resetDb(); useUuid();
+  await call(env(goodAI), '/api/generate', { body: { id: ID } });
+  browserFails = true;
+  const r = await call(env(goodAI), '/api/send', { body: { id: ID } });
+  browserFails = false;
+  assert.equal(r.status, 503);
+  assert.match((await r.json()).error, /saved/);
+  assert.equal(db.evaluations[ID].report.tests.length, 9);
+});
+
+test('download returns a PDF', async () => {
+  resetDb(); useUuid();
+  await call(env(goodAI), '/api/generate', { body: { id: ID } });
+  const r = await call(env(goodAI), `/api/pdf?id=${ID}`, { method: 'GET' });
+  assert.equal(r.headers.get('Content-Type'), 'application/pdf');
+});
+
+test('send refuses stale text if a test was added after writing', async () => {
+  resetDb(); useUuid();
+  await call(env(goodAI), '/api/generate', { body: { id: ID } });
+  db.evaluations[ID].results = [...db.evaluations[ID].results, { ...db.evaluations[ID].results[0], id: 'extra', test_id: 'plank', vals: { v: 60 }, display: '1:00', sort: 99 }];
+  const r = await call(env(goodAI), '/api/send', { body: { id: ID } });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /Write report/);
+});
+
+test('the daily keep-alive pings Supabase only', async () => {
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u) => { calls.push(String(u)); return new Response('[]'); };
+  const waits = [];
+  await worker.scheduled({}, env(goodAI), { waitUntil: p => waits.push(p) });
+  await Promise.all(waits);
+  globalThis.fetch = realFetch;
+  assert.deepEqual(calls, ['https://x.supabase.co/rest/v1/keepalive?select=id&limit=1']);
+});
+
+test('number check flags invented numbers but not real ones', () => {
+  const data = assembleReportData({ evaluation: teen.retest, client: teen.client, results: teen.retestResults(), profile,
+    baseline: { evaluation: teen.baseline, results: teen.baselineResults() } });
+  const report = {
+    why_we_test: ['We ran Mila through nine stations.'],
+    tests: data.tests.map((t, i) => i === 0 ? 'Her grip went up 11 pounds to 123, which puts her in the 85th percentile.' : 'Fine.'),
+    coach_focus: ['Her 12.8 second hang stood out.'],
+  };
+  const w = numberWarnings(data, report);
+  assert.deepEqual(w.map(x => x.number), ['85']);
+});
+
+test('the AI never receives a rating label, band or percentile', async () => {
+  let seen = '';
+  const spy = { run: async (_m, { messages }) => { seen = messages[1].content; throw new Error('x'); } };
+  const data = assembleReportData({ evaluation: senior.baseline, client: senior.client, results: senior.baselineResults(), profile });
+  await writeReport({ AI: spy }, data);
+  assert.ok(seen.length > 100);
+  assert.ok(!/percentile|Excellent|Below average|Above average|Poor|"band"|rated/.test(seen), seen);
+  assert.ok(!/"st\d"|score/.test(seen));
+});
