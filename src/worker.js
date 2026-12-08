@@ -38,9 +38,9 @@ async function generate(env, token, id) {
   if (!loaded) throw new FriendlyError('That evaluation could not be found.', 404);
   checkResults(loaded.results);
   const data = assembleReportData(loaded);
-  const { report, source, notice } = await writeReport(env, data);
+  const { report, source, notice, aiDetail } = await writeReport(env, data);
   await sb(env, token, `evaluations?id=eq.${id}`, { method: 'PATCH', body: { report, status: 'review', error: null } });
-  return json({ report, source, notice, warnings: numberWarnings(data, report) });
+  return json({ report, source, notice, aiDetail, warnings: numberWarnings(data, report) });
 }
 
 async function buildPdf(env, token, id) {

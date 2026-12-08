@@ -122,7 +122,7 @@ export function aiInput(data) {
 
 // Returns { report, source: 'ai' | 'built-in', notice? }. Never throws for AI problems: it falls back.
 export async function writeReport(env, data) {
-  const fallback = notice => ({ report: fallbackReport(data), source: 'built-in', notice });
+  const fallback = (notice, aiDetail) => ({ report: fallbackReport(data), source: 'built-in', notice, aiDetail });
   if (!env.AI) return fallback('AI writing isn’t set up, so the built-in text was used. Read it and personalize anything you like.');
 
   let raw;
@@ -141,7 +141,7 @@ export async function writeReport(env, data) {
     if (/4006|daily free allocation|neurons|quota|limit/i.test(msg)) {
       return fallback('Today’s free AI allowance is used up, so the built-in text was used. It resets at 7 p.m. Eastern (8 p.m. in summer) if you’d rather rewrite then.');
     }
-    return fallback('The AI writer didn’t respond, so the built-in text was used. You can press Write again to retry the AI.');
+    return fallback('The AI writer didn’t respond, so the built-in text was used. You can press Write again to retry the AI.', { problem: msg.slice(0, 500) });
   }
 
   const rawOut = raw && raw.response !== undefined ? raw.response : raw;
@@ -161,7 +161,8 @@ export async function writeReport(env, data) {
     return { report: { ...report, source: 'ai' }, source: 'ai' };
   } catch (e) {
     console.log('AI output not usable:', e && e.message, JSON.stringify(rawOut).slice(0, 3000));
-    return fallback('The AI returned something incomplete, so the built-in text was used. You can press Write again to retry the AI.');
+    return fallback('The AI returned something incomplete, so the built-in text was used. You can press Write again to retry the AI.',
+      { problem: e && e.message, raw: JSON.stringify(rawOut).slice(0, 4000) });
   }
 }
 
