@@ -30,13 +30,14 @@ If a daily allowance runs out, nothing is lost:
 
 ---
 
-## Step 1 — Resend (email), about 15 minutes
+## Step 1 — Resend (email), about 5 minutes
 
-1. Sign up at **resend.com** with your TFF email.
-2. Go to **Domains → Add domain** and type `totalformfitness.com`.
-3. Resend shows a few DNS records. Add them wherever your domain is managed (GoDaddy, Squarespace, Google Domains, Cloudflare…). If you're not sure where that is, search your email for the company you bought the domain from.
-4. Back in Resend, press **Verify**. It can take a few minutes to a few hours.
-5. Go to **API Keys → Create API key** (sending access). **Copy it somewhere safe.** You'll paste it twice.
+1. Sign up at **resend.com** using the **shared TFF email** (the same email you'll use for the team login in Step 2). That matters: with no domain set up, Resend only sends to the email the account was opened with, so every report lands in that shared inbox.
+2. Go to **API Keys → Create API key** (sending access). **Copy it somewhere safe.** You'll paste it into Cloudflare in Step 3.
+
+That's all. No domain needed.
+
+**Optional, later: email each trainer directly.** In Resend, **Domains → Add domain** → `totalformfitness.com`, add the DNS records it shows wherever the domain is managed, and press **Verify**. Then in `wrangler.jsonc` change `EMAIL_FROM` to `TFF Reports <reports@totalformfitness.com>`. Reports then go to the trainer who tested, with a copy to the shared inbox.
 
 ## Step 2 — Supabase (logins and database), about 15 minutes
 
@@ -55,7 +56,7 @@ If a daily allowance runs out, nothing is lost:
    Press **Commit changes**.
 2. Sign up free at **dash.cloudflare.com**.
 3. Go to **Workers & Pages → Create → Import a repository**. Connect GitHub, choose **totalformwp/tff-report-desk**, and accept the settings it suggests (deploy command `npx wrangler deploy`). Press **Deploy**.
-4. When it finishes, open the Worker → **Settings → Variables and Secrets → Add**: type **Secret**, name `RESEND_API_KEY`, value = your Resend API key. Save. (It redeploys by itself.)
+4. When it finishes, open the Worker → **Settings → Variables and Secrets → Add**: type **Secret**, name `RESEND_API_KEY`, value = your Resend API key from Step 1. Save. (It redeploys by itself.)
 5. Your site address is shown at the top of the Worker page, like `https://tff-report-desk.YOURNAME.workers.dev`. Copy it.
 6. Back in **Supabase → Authentication → URL Configuration**, paste that address into **Site URL**. Save.
 

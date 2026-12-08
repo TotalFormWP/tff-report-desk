@@ -66,7 +66,10 @@ async function send(env, token, user, id) {
     built = await buildPdf(env, token, id);
     const { loaded, data, pdf } = built;
     // To the staff member who ran it, with a copy to the shared TFF inbox (the login's email).
-    const to = [...new Set([loaded.profile.email, user.email].filter(Boolean))];
+    // Without a verified domain (sending from resend.dev), Resend only delivers to the address the
+    // Resend account was opened with, so everything goes to the shared TFF inbox.
+    const noDomain = /@resend\.dev>?\s*$/i.test(env.EMAIL_FROM || '');
+    const to = noDomain ? [user.email] : [...new Set([loaded.profile.email, user.email].filter(Boolean))];
     await sendReportEmail(env, {
       to, trainerName: loaded.profile.full_name, clientName: data.clientName, typeLabel: data.typeLabel,
       date: data.date, pdf, fileName: reportFileName(data.clientName),

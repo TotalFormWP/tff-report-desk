@@ -25,6 +25,7 @@ const { assembleReportData } = await import('../public/js/report.js');
 const db = {};
 let emailStatus = 200;
 let emails = [];
+let loginEmail = 'eddy@totalformfitness.com';
 function resetDb() {
   const e2 = { ...teen.retest, trainer_id: 't1', client: teen.client, results: teen.retestResults(), report: null, status: 'draft' };
   const e1 = { ...teen.baseline, trainer_id: 't1', results: teen.baselineResults() };
@@ -40,7 +41,7 @@ globalThis.fetch = async (url, opts = {}) => {
     emails.push(JSON.parse(opts.body));
     return new Response(emailStatus === 200 ? '{"id":"x"}' : '{"message":"nope"}', { status: emailStatus });
   }
-  if (u.pathname === '/auth/v1/user') return opts.headers.Authorization === 'Bearer good' ? ok({ id: 't1', email: 'eddy@totalformfitness.com' }) : new Response('', { status: 401 });
+  if (u.pathname === '/auth/v1/user') return opts.headers.Authorization === 'Bearer good' ? ok({ id: 't1', email: loginEmail }) : new Response('', { status: 401 });
   if (u.pathname === '/rest/v1/evaluations') {
     const id = u.searchParams.get('id').replace('eq.', '');
     if ((opts.method || 'GET') === 'PATCH') { db.patches.push(JSON.parse(opts.body)); Object.assign(db.evaluations[id], JSON.parse(opts.body)); return new Response(null, { status: 204 }); }
@@ -132,6 +133,17 @@ test('send: PDF emailed to the trainer, status sent, logged', async () => {
   assert.equal(emails[0].attachments[0].filename, 'Mila_Kostel_Post_Evaluation_Report.pdf');
   assert.equal(db.evaluations[ID].status, 'sent');
   assert.equal(db.log.at(-1).ok, true);
+});
+
+test('no verified domain: every report goes to the shared inbox only', async () => {
+  resetDb(); useUuid();
+  await call(env(goodAI), '/api/generate', { body: { id: ID } });
+  const e = { ...env(goodAI), EMAIL_FROM: 'TFF Reports <onboarding@resend.dev>' };
+  loginEmail = 'reports@totalformfitness.com';
+  const j = await (await call(e, '/api/send', { body: { id: ID } })).json();
+  loginEmail = 'eddy@totalformfitness.com';
+  assert.deepEqual(j.sentTo, ['reports@totalformfitness.com']);
+  assert.deepEqual(emails.at(-1).to, ['reports@totalformfitness.com']);
 });
 
 test('email failure → status failed with a reason, Send again works', async () => {

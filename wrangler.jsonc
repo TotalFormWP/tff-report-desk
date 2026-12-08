@@ -22,7 +22,9 @@
   "vars": {
     "SUPABASE_URL": "https://FILL-IN.supabase.co",               // FILL IN: Supabase → Project Settings → API
     "SUPABASE_ANON_KEY": "FILL-IN",                              // FILL IN: the "anon public" key from the same page
-    "EMAIL_FROM": "TFF Reports <reports@totalformfitness.com>",
+    "EMAIL_FROM": "TFF Reports <onboarding@resend.dev>",         // Works with no domain: every report goes to the shared login's inbox.
+                                                                 // After verifying totalformfitness.com in Resend, change to
+                                                                 // "TFF Reports <reports@totalformfitness.com>" to email each trainer too.
     "AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
   }
   // The Resend key is a secret, not a var: add it in Cloudflare → your Worker → Settings → Variables and Secrets
