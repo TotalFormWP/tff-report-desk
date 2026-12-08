@@ -20,7 +20,8 @@ covering [the categories tested, summarized naturally]". Explain the goal is an 
 starting (or, for a re-test, how far they've come), not a passing grade. For a baseline, mention the same
 battery will be run again at a future re-test.
 
-2. "tests": exactly one short paragraph per test, in the same order, 1-2 sentences each, about THIS
+2. "tests": an array of plain strings with EXACTLY one string per test, in the same order as the input
+(the first string is about test 01, the second about test 02, and so on). Each is 1-2 sentences about THIS
 client's own result. The report already prints what each test shows and why it matters, so don't repeat those;
 say what the result means for this client, their sport and position (or daily life for general and older clients).
 
@@ -62,18 +63,18 @@ Coach's Focus paragraph: "Where I want to focus this block is power production. 
 ball throw and her Pallof press result both point to the same thing: the muscle mass behind that rotational power
 just isn't there yet, which is completely normal at 12."`;
 
-const SCHEMA = {
-  type: 'object',
-  properties: {
-    why_we_test: { type: 'array', items: { type: 'string' } },
-    tests: {
-      type: 'array',
-      items: { type: 'object', properties: { number: { type: 'string' }, paragraph: { type: 'string' } }, required: ['number', 'paragraph'] },
+// Plain string arrays: the free model fills these reliably (nested objects came back empty).
+function schemaFor(n) {
+  return {
+    type: 'object',
+    properties: {
+      why_we_test: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 2 },
+      tests: { type: 'array', items: { type: 'string' }, minItems: n, maxItems: n },
+      coach_focus: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 4 },
     },
-    coach_focus: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['why_we_test', 'tests', 'coach_focus'],
-};
+    required: ['why_we_test', 'tests', 'coach_focus'],
+  };
+}
 
 export class FriendlyError extends Error {
   constructor(message, status = 400) { super(message); this.publicMessage = message; this.status = status; }
@@ -130,9 +131,9 @@ export async function writeReport(env, data) {
     raw = await env.AI.run(env.AI_MODEL || DEFAULT_MODEL, {
       messages: [
         { role: 'system', content: SYSTEM + '\n\n' + STYLE_EXAMPLE },
-        { role: 'user', content: 'Assessment data:\n' + JSON.stringify(aiInput(data), null, 2) },
+        { role: 'user', content: 'Assessment data:\n' + JSON.stringify(aiInput(data), null, 2) + `\n\nReturn exactly ${data.tests.length} strings in "tests", one per test, in order.` },
       ],
-      response_format: { type: 'json_schema', json_schema: SCHEMA },
+      response_format: { type: 'json_schema', json_schema: schemaFor(data.tests.length) },
       max_tokens: 2600,
       temperature: 0.6,
     });
@@ -147,7 +148,7 @@ export async function writeReport(env, data) {
   const rawOut = raw && raw.response !== undefined ? raw.response : raw;
   try {
     const out = parseJSON(rawOut);
-    const list = v => Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\n\s*\n/) : [];
+    const list = v => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\n\s*\n/) : []).filter(x => typeof x === 'string' && x.replace(/[^a-z]/gi, '').length >= 15);
     const para = t => typeof t === 'string' ? t : t && (t.paragraph || t.text || t.content) || '';
     const items = Array.isArray(out.tests) ? out.tests : out.tests && typeof out.tests === 'object' ? Object.entries(out.tests).map(([k, v]) => (typeof v === 'string' ? { number: k, paragraph: v } : { number: k, ...v })) : [];
     const byNumber = new Map(items.filter(t => t && typeof t === 'object' && t.number != null).map(t => [String(t.number).replace(/\D/g, '').padStart(2, '0'), clean(para(t))]));
