@@ -1,0 +1,155 @@
+# Norm tables
+These are the cut points the site will use. Each number is copied from its source, and nothing has been estimated or smoothed. For tests where lower is better (shuttle and up-and-go times), the order runs the other way.
+How to read the 5-level tables: a result below the 20th-percentile column is poor, from 20th up to the 40th is below average, 40th to 60th is average, 60th to 80th is above average, and at or above the 80th is excellent.
+## Grip strength (all ages)
+Score = best right hand + best left hand, in pounds. Source: US NHANES 2011–12, Perna et al., 2016, Table 1. Use the row that contains the client's exact age (a 10-year-old uses 9–11; a 17-year-old uses 16–19).
+Age | Sex | 20th | 40th | 60th | 80th
+9–11 | Male | 65.8 | 76.8 | 84.0 | 95.3
+12–15 | Male | 99.2 | 124.2 | 147.1 | 170.9
+16–19 | Male | 163.9 | 180.3 | 194.3 | 209.7
+20–29 | Male | 178.2 | 200.4 | 218.0 | 241.4
+30–39 | Male | 184.7 | 209.5 | 224.6 | 245.3
+40–49 | Male | 180.0 | 198.2 | 212.4 | 234.4
+50–59 | Male | 161.9 | 188.1 | 203.3 | 220.2
+60–69 | Male | 152.2 | 176.5 | 191.6 | 206.0
+70+ | Male | 128.7 | 146.0 | 162.1 | 178.1
+9–11 | Female | 61.9 | 71.5 | 81.0 | 93.9
+12–15 | Female | 95.7 | 105.1 | 114.2 | 128.5
+16–19 | Female | 107.8 | 117.5 | 126.6 | 141.7
+20–29 | Female | 112.7 | 125.9 | 135.8 | 148.4
+30–39 | Female | 117.9 | 128.8 | 139.6 | 154.2
+40–49 | Female | 114.5 | 125.2 | 138.1 | 154.1
+50–59 | Female | 106.9 | 117.7 | 128.0 | 141.7
+60–69 | Female | 100.3 | 114.0 | 119.7 | 131.2
+70+ | Female | 76.7 | 88.4 | 100.2 | 113.7
+## Standing broad jump (ages 10–17)
+Centimeters (1 inch = 2.54 cm; the site converts). Source: Tomkinson et al., 2018, Table 4.
+Age | Sex | 20th | 40th | 60th | 80th
+10 | Boys | 124.6 | 137.0 | 147.7 | 160.1
+11 | Boys | 133.3 | 146.3 | 157.5 | 170.5
+12 | Boys | 141.2 | 154.8 | 166.5 | 180.1
+13 | Boys | 149.3 | 163.6 | 175.9 | 190.2
+14 | Boys | 159.6 | 174.8 | 188.0 | 203.2
+15 | Boys | 169.8 | 186.0 | 199.8 | 215.9
+16 | Boys | 176.9 | 193.6 | 207.9 | 224.6
+17 | Boys | 181.6 | 198.5 | 213.1 | 230.1
+10 | Girls | 114.9 | 127.0 | 137.5 | 149.8
+11 | Girls | 122.6 | 135.2 | 146.0 | 158.7
+12 | Girls | 128.6 | 141.6 | 152.7 | 165.8
+13 | Girls | 131.6 | 144.8 | 156.1 | 169.3
+14 | Girls | 133.6 | 146.8 | 158.3 | 171.6
+15 | Girls | 134.8 | 148.1 | 159.6 | 173.1
+16 | Girls | 135.5 | 148.8 | 160.4 | 173.8
+17 | Girls | 137.2 | 150.6 | 162.3 | 175.8
+## 30-second sit-ups (ages 10–17)
+Repetitions in 30 seconds. Source: Tomkinson et al., 2018, Table 6.
+Age | Sex | 20th | 40th | 60th | 80th
+10 | Boys | 15 | 18 | 20 | 23
+11 | Boys | 16 | 19 | 22 | 24
+12 | Boys | 17 | 20 | 22 | 25
+13 | Boys | 18 | 21 | 23 | 26
+14 | Boys | 19 | 22 | 24 | 27
+15 | Boys | 20 | 23 | 25 | 28
+16 | Boys | 21 | 24 | 26 | 29
+17 | Boys | 22 | 24 | 27 | 29
+10 | Girls | 14 | 17 | 19 | 22
+11 | Girls | 15 | 17 | 20 | 22
+12 | Girls | 15 | 18 | 20 | 23
+13 | Girls | 15 | 18 | 20 | 23
+14 | Girls | 16 | 18 | 20 | 23
+15 | Girls | 16 | 19 | 21 | 23
+16 | Girls | 16 | 19 | 21 | 23
+17 | Girls | 17 | 19 | 21 | 24
+## Flexed-arm hang (ages 10–17)
+Seconds. Source: Tomkinson et al., 2018, Table 7.
+Age | Sex | 20th | 40th | 60th | 80th
+10 | Boys | 3.48 | 6.20 | 10.10 | 17.65
+11 | Boys | 3.66 | 6.51 | 10.60 | 18.46
+12 | Boys | 3.87 | 6.89 | 11.19 | 19.39
+13 | Boys | 4.33 | 7.70 | 12.44 | 21.34
+14 | Boys | 5.72 | 10.05 | 15.96 | 26.61
+15 | Boys | 8.26 | 14.04 | 21.50 | 34.18
+16 | Boys | 10.98 | 17.87 | 26.28 | 39.77
+17 | Boys | 13.07 | 20.45 | 29.04 | 42.19
+10 | Girls | 2.24 | 4.03 | 6.57 | 11.42
+11 | Girls | 2.23 | 4.03 | 6.59 | 11.48
+12 | Girls | 2.23 | 4.03 | 6.60 | 11.50
+13 | Girls | 2.23 | 4.03 | 6.62 | 11.56
+14 | Girls | 2.22 | 4.06 | 6.72 | 11.82
+15 | Girls | 2.23 | 4.13 | 6.91 | 12.34
+16 | Girls | 2.27 | 4.30 | 7.33 | 13.33
+17 | Girls | 2.40 | 4.67 | 8.11 | 15.07
+## 90° push-ups (ages 10–17)
+Repetitions at one push-up every 3 seconds. Source: the US President's Challenge, 2010–11 standards, based on the 1985 National School Population Fitness Survey (re-checked in 1998). The source publishes only the 50th and 85th percentiles, so this test uses three levels: under the 50th = below average, 50th to 84th = above average, 85th and up = excellent. Values were checked against a second published copy of the standards.
+Age | Sex | 50th (average) | 85th (top 15%)
+10 | Boys | 14 | 22
+11 | Boys | 15 | 27
+12 | Boys | 18 | 31
+13 | Boys | 24 | 39
+14 | Boys | 24 | 40
+15 | Boys | 30 | 42
+16 | Boys | 30 | 44
+17 | Boys | 37 | 53
+10 | Girls | 13 | 20
+11 | Girls | 11 | 19
+12 | Girls | 10 | 20
+13 | Girls | 11 | 21
+14 | Girls | 10 | 20
+15 | Girls | 15 | 20
+16 | Girls | 12 | 24
+17 | Girls | 16 | 25
+The data is from 1985, so today's children may score differently. It's still the largest US national push-up reference with a clear protocol.
+### Why there's nothing newer
+We searched for a current replacement. Every candidate fell short:
+US national surveys dropped push-ups. The 2012 NHANES National Youth Fitness Survey measured grip, plank and modified pull-ups, but not push-ups.
+The big European data set leaves them out. Eurofit, the source of our other youth norms, has no push-up test.
+FitnessGram, used in US schools, sets health targets, not averages. It can say "healthy zone" or "needs improvement" but not where a child ranks. Its current standards are in paid materials, and the free copies online are old editions that disagree with each other.
+Newer studies are foreign, small or use a different test. The best is a Portuguese national survey from 2008 (Santos et al., 2014; 22,048 young people aged 10–18, same 90° push-up). It's newer, but it isn't a US sample and its tables are behind a paywall, so we couldn't verify the numbers. A 2023–24 German study used push-ups in 40 seconds, a different test, with about 1,150 children tested over video call.
+So the 1985 standards remain the only free, verifiable source that matches our protocol and ranks a child against peers. Treat them as a rough guide. If the team wants something newer, the Portuguese paper can be bought (Journal of Sports Sciences, DOI 10.1080/02640414.2014.906046) and checked.
+## 10×5 m shuttle (ages 10–17)
+Seconds; lower is better, so slower than the 20th-percentile time is poor and faster than the 80th-percentile time is excellent. Source: Tomkinson et al., 2018, Table 8.
+Age | Sex | 20th (slower) | 40th | 60th | 80th (faster)
+10 | Boys | 24.98 | 23.15 | 21.78 | 20.38
+11 | Boys | 24.16 | 22.55 | 21.33 | 20.07
+12 | Boys | 23.39 | 21.96 | 20.86 | 19.72
+13 | Boys | 22.70 | 21.40 | 20.39 | 19.33
+14 | Boys | 22.15 | 20.92 | 19.96 | 18.95
+15 | Boys | 21.73 | 20.53 | 19.60 | 18.62
+16 | Boys | 21.37 | 20.20 | 19.28 | 18.32
+17 | Boys | 21.07 | 19.91 | 19.01 | 18.06
+10 | Girls | 25.76 | 23.95 | 22.63 | 21.30
+11 | Girls | 24.64 | 23.15 | 22.04 | 20.90
+12 | Girls | 24.13 | 22.77 | 21.74 | 20.68
+13 | Girls | 23.90 | 22.58 | 21.58 | 20.54
+14 | Girls | 23.83 | 22.51 | 21.51 | 20.49
+15 | Girls | 23.82 | 22.51 | 21.51 | 20.48
+16 | Girls | 23.81 | 22.49 | 21.50 | 20.47
+17 | Girls | 23.79 | 22.48 | 21.48 | 20.46
+## Senior Fitness Test normal ranges (ages 60–94)
+The normal range is the middle 50% of people (25th to 75th percentile). Below it = below normal range; above it = above normal range (for up-and-go, a faster time is better). Source: Jones & Rikli, "Measuring functional fitness of older adults" (Journal on Active Aging, 2002), written by the test's authors, cross-checked against the Southwest Nebraska Public Health Department's Senior Fitness Test kit. All five tests are confirmed against the authors' 2002 tables. The chair-stand lower limits are also confirmed by CDC STEADI (2017).
+Age | Sex | Chair stand (reps) | Arm curl (reps) | 2-min step (steps) | 8-ft up-and-go (s) | Back scratch (in)
+60–64 | Men | 14–19 | 16–22 | 87–115 | 5.6–3.8 | −6.5 to 0.0
+65–69 | Men | 12–18 | 15–21 | 86–116 | 5.7–4.3 | −7.5 to −1.0
+70–74 | Men | 12–17 | 14–21 | 80–110 | 6.0–4.2 | −8.0 to −1.0
+75–79 | Men | 11–17 | 13–19 | 73–109 | 7.2–4.6 | −9.0 to −2.0
+80–84 | Men | 10–15 | 13–19 | 71–103 | 7.6–5.2 | −9.5 to −2.0
+85–89 | Men | 8–14 | 11–17 | 59–91 | 8.9–5.3 | −10.0 to −3.0
+90–94 | Men | 7–12 | 10–14 | 52–86 | 10.0–6.2 | −10.5 to −4.0
+60–64 | Women | 12–17 | 13–19 | 75–107 | 6.0–4.4 | −3.0 to +1.5
+65–69 | Women | 11–16 | 12–18 | 73–107 | 6.4–4.8 | −3.5 to +1.5
+70–74 | Women | 10–15 | 12–17 | 68–101 | 7.1–4.9 | −4.0 to +1.0
+75–79 | Women | 10–15 | 11–17 | 68–100 | 7.4–5.2 | −5.0 to +0.5
+80–84 | Women | 9–14 | 10–16 | 60–91 | 8.7–5.7 | −5.5 to 0.0
+85–89 | Women | 8–13 | 10–15 | 55–85 | 9.6–6.2 | −7.0 to −1.0
+90–94 | Women | 4–11 | 8–13 | 44–72 | 11.5–7.3 | −8.0 to −1.0
+The Nebraska kit contradicts itself in a few cells (back scratch, men's up-and-go, and the men's 65–69 step-test lower limit). In every case the table above follows the authors' 2002 article.
+## Single-leg stance (reference averages, ages 18+)
+Best of 3 trials, seconds, capped at 45. Source: Springer et al., 2007, Table 1. The study reports averages only, so these are reference points, not ratings. Under 60, almost everyone reaches the 45-second cap with eyes open, so ages 18–59 are compared on eyes closed.
+Age | Women, eyes open | Men, eyes open | Women, eyes closed | Men, eyes closed
+18–39 | 45.1 | 44.4 | 13.1 | 16.9
+40–49 | 42.1 | 41.6 | 13.5 | 12.0
+50–59 | 40.9 | 41.5 | 7.9 | 8.6
+60–69 | 30.4 | 33.8 | 3.6 | 5.1
+70–79 | 16.7 | 25.9 | 3.7 | 2.6
+80+ | 10.6 | 8.7 | 2.1 | 1.8
+The women's 18–39 eyes-open average (45.1) is printed above the 45-second cap in the source. It's reproduced as published.
