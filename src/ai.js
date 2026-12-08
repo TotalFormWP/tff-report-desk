@@ -20,8 +20,7 @@ covering [the categories tested, summarized naturally]". Explain the goal is an 
 starting (or, for a re-test, how far they've come), not a passing grade. For a baseline, mention the same
 battery will be run again at a future re-test.
 
-2. "tests": an array of plain strings with EXACTLY one string per test, in the same order as the input
-(the first string is about test 01, the second about test 02, and so on). Each is 1-2 sentences about THIS
+2. One field per test named "test_" plus the test's number ("test_01", "test_02", …). Each is 1-2 sentences about THIS
 client's own result. The report already prints what each test shows and why it matters, so don't repeat those;
 say what the result means for this client, their sport and position (or daily life for general and older clients).
 
@@ -63,17 +62,16 @@ Coach's Focus paragraph: "Where I want to focus this block is power production. 
 ball throw and her Pallof press result both point to the same thing: the muscle mass behind that rotational power
 just isn't there yet, which is completely normal at 12."`;
 
-// Plain string arrays: the free model fills these reliably (nested objects came back empty).
-function schemaFor(n) {
-  return {
-    type: 'object',
-    properties: {
-      why_we_test: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 2 },
-      tests: { type: 'array', items: { type: 'string' }, minItems: n, maxItems: n },
-      coach_focus: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 4 },
-    },
-    required: ['why_we_test', 'tests', 'coach_focus'],
+// One flat string field per test (test_01, test_02, …): the free model leaves arrays of
+// per-test paragraphs empty, but fills named fields reliably.
+const testKey = num => `test_${num}`;
+function schemaFor(data) {
+  const props = {
+    why_we_test: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 2 },
+    coach_focus: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 4 },
   };
+  data.tests.forEach(t => { props[testKey(t.number)] = { type: 'string', description: `1-2 sentences about ${t.name}` }; });
+  return { type: 'object', properties: props, required: ['why_we_test', ...data.tests.map(t => testKey(t.number)), 'coach_focus'] };
 }
 
 export class FriendlyError extends Error {
@@ -131,9 +129,9 @@ export async function writeReport(env, data) {
     raw = await env.AI.run(env.AI_MODEL || DEFAULT_MODEL, {
       messages: [
         { role: 'system', content: SYSTEM + '\n\n' + STYLE_EXAMPLE },
-        { role: 'user', content: 'Assessment data:\n' + JSON.stringify(aiInput(data), null, 2) + `\n\nReturn exactly ${data.tests.length} strings in "tests", one per test, in order.` },
+        { role: 'user', content: 'Assessment data:\n' + JSON.stringify(aiInput(data), null, 2) + `\n\nFill these fields: why_we_test, ${data.tests.map(t => testKey(t.number)).join(', ')}, coach_focus.` },
       ],
-      response_format: { type: 'json_schema', json_schema: schemaFor(data.tests.length) },
+      response_format: { type: 'json_schema', json_schema: schemaFor(data) },
       max_tokens: 2600,
       temperature: 0.6,
     });
@@ -152,7 +150,7 @@ export async function writeReport(env, data) {
     const para = t => typeof t === 'string' ? t : t && (t.paragraph || t.text || t.content) || '';
     const items = Array.isArray(out.tests) ? out.tests : out.tests && typeof out.tests === 'object' ? Object.entries(out.tests).map(([k, v]) => (typeof v === 'string' ? { number: k, paragraph: v } : { number: k, ...v })) : [];
     const byNumber = new Map(items.filter(t => t && typeof t === 'object' && t.number != null).map(t => [String(t.number).replace(/\D/g, '').padStart(2, '0'), clean(para(t))]));
-    const tests = data.tests.map((t, i) => byNumber.get(t.number) || clean(para(items[i])));
+    const tests = data.tests.map((t, i) => clean(para(out[testKey(t.number)])) || byNumber.get(t.number) || clean(para(items[i])));
     const report = {
       why_we_test: list(out.why_we_test).map(clean).filter(Boolean).slice(0, 2),
       tests,

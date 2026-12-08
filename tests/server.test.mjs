@@ -62,8 +62,8 @@ const call = (e, path, { method = 'POST', body, token = 'good' } = {}) => worker
 }), e);
 
 const goodAI = { run: async (_m, { messages }) => {
-  const input = JSON.parse(messages[1].content.replace('Assessment data:\n', '').split('\n\nReturn exactly')[0]);
-  return { response: { why_we_test: ['We ran Mila back through nine stations.'], tests: input.tests.map(t => `Paragraph for ${t.name}.`), coach_focus: ['Great progress across the board this block.', 'Looking forward to this block with Mila.', ','] } };
+  const input = JSON.parse(messages[1].content.replace('Assessment data:\n', '').split('\n\nFill these fields')[0]);
+  return { response: { why_we_test: ['We ran Mila back through nine stations.'], ...Object.fromEntries(input.tests.map(t => [`test_${t.number}`, `Paragraph for ${t.name}.`])), coach_focus: ['Great progress across the board this block.', 'Looking forward to this block with Mila.', ','] } };
 } };
 
 test('signed-out requests are refused', async () => {
