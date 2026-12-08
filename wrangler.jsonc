@@ -13,6 +13,8 @@
     "run_worker_first": ["/api/*"]
   },
 
+  "observability": { "enabled": true },  // keeps recent logs viewable in Cloudflare → the Worker → Logs
+
   "ai": { "binding": "AI" },            // free AI writing (Workers AI)
   "browser": { "binding": "BROWSER" },  // free PDF making (Browser Run, formerly Browser Rendering)
 

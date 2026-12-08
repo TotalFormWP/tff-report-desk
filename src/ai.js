@@ -144,18 +144,23 @@ export async function writeReport(env, data) {
     return fallback('The AI writer didn’t respond, so the built-in text was used. You can press Write again to retry the AI.');
   }
 
+  const rawOut = raw && raw.response !== undefined ? raw.response : raw;
   try {
-    const out = parseJSON(raw && raw.response !== undefined ? raw.response : raw);
-    const byNumber = new Map((out.tests || []).map(t => [String(t.number || '').padStart(2, '0'), clean(t.paragraph)]));
-    const tests = data.tests.map((t, i) => byNumber.get(t.number) || clean((out.tests || [])[i]?.paragraph));
+    const out = parseJSON(rawOut);
+    const list = v => Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\n\s*\n/) : [];
+    const para = t => typeof t === 'string' ? t : t && (t.paragraph || t.text || t.content) || '';
+    const items = Array.isArray(out.tests) ? out.tests : out.tests && typeof out.tests === 'object' ? Object.entries(out.tests).map(([k, v]) => (typeof v === 'string' ? { number: k, paragraph: v } : { number: k, ...v })) : [];
+    const byNumber = new Map(items.filter(t => t && typeof t === 'object' && t.number != null).map(t => [String(t.number).replace(/\D/g, '').padStart(2, '0'), clean(para(t))]));
+    const tests = data.tests.map((t, i) => byNumber.get(t.number) || clean(para(items[i])));
     const report = {
-      why_we_test: (out.why_we_test || []).map(clean).filter(Boolean).slice(0, 2),
+      why_we_test: list(out.why_we_test).map(clean).filter(Boolean).slice(0, 2),
       tests,
-      coach_focus: (out.coach_focus || []).map(clean).filter(Boolean).slice(0, 4),
+      coach_focus: list(out.coach_focus).map(clean).filter(Boolean).slice(0, 4),
     };
     if (tests.some(p => !p) || !report.why_we_test.length || !report.coach_focus.length) throw new Error('incomplete');
     return { report: { ...report, source: 'ai' }, source: 'ai' };
-  } catch {
+  } catch (e) {
+    console.log('AI output not usable:', e && e.message, JSON.stringify(rawOut).slice(0, 3000));
     return fallback('The AI returned something incomplete, so the built-in text was used. You can press Write again to retry the AI.');
   }
 }
