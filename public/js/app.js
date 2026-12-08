@@ -2,7 +2,7 @@
 import {
   TESTS, SPORTS, GROUPS, HEALTH_FLAGS, SKIP_REASONS, STATIONS, STATION_SCORES, SETTINGS,
   groupFor, ageOn, addonOptions, coreFor, battery, minutesFor, rate, parseField, displayResult,
-  flaggedOut, flagReason, validateRow, versionSpec, displayExtra, rowChange, standardsFor, printsComparison, percentileText,
+  flaggedOut, flagReason, pronounsFor, validateRow, versionSpec, displayExtra, rowChange, standardsFor, printsComparison, percentileText,
 } from './catalog.js';
 import { assembleReportData, buildReportHTML, esc, longDate, reportFileName } from './report.js';
 import { numberWarnings } from './checks.js';
@@ -15,6 +15,10 @@ const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 const STATUS = { draft: 'Draft', review: 'Ready to review', sent: 'Sent', failed: 'Send failed' };
 const SPORT_OPTS = Object.entries(SPORTS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
 const DEMO = new URLSearchParams(location.search).has('demo');
+const EXERCISES = ['Back squat', 'Front squat', 'Goblet squat', 'Trap bar deadlift', 'Romanian deadlift', 'Conventional deadlift', 'Hip thrust',
+  'Bulgarian split squat', 'Walking lunge', 'Step-up', 'Leg press', 'Bench press', 'Dumbbell bench press', 'Incline dumbbell press',
+  'Overhead press', 'Landmine press', 'Push-up', 'Pull-up', 'Chin-up', 'Lat pulldown', 'Seated cable row', 'Dumbbell row', 'Inverted row',
+  'Farmer carry', 'Suitcase carry', 'Kettlebell swing', 'Med ball slam', 'Pallof press', 'Nordic curl', 'GHD back extension', 'Calf raise', 'Face pull'];
 
 let store = null, sb = null, session = null, staffList = null;
 const LAST_STAFF = 'tff-last-staff';
@@ -177,7 +181,7 @@ async function viewClients() {
 }
 
 async function viewClient(id) {
-  const c = id ? await store.client(id) : { name: '', dob: '', sex: '', pronouns: '', sport: 'general', position: '', guardian_name: '', guardian_consent_at: null };
+  const c = id ? await store.client(id) : { name: '', dob: '', sex: '', sport: 'general', position: '' };
   const history = id ? await store.clientEvaluations(id) : [];
   shell('#/clients', `<h1>${id ? esc(c.name) : 'New client'}</h1>
     <form id="f" class="card stack" style="max-width:760px" novalidate>
@@ -188,21 +192,11 @@ async function viewClient(id) {
       <div class="grid2">
         <div class="field"><label for="sex">Sex (picks the norm tables)</label><select id="sex" required>
           <option value="">Choose…</option><option value="female">Female</option><option value="male">Male</option><option value="unspecified">Not recorded (every test tracked)</option></select></div>
-        <div class="field"><label for="pr">Pronouns (used in the report)</label><select id="pr" required>
-          <option value="">Choose…</option><option value="she/her">she/her</option><option value="he/him">he/him</option><option value="they/them">they/them</option></select></div>
       </div>
       <div class="grid2">
         <div class="field"><label for="sp">Sport</label><select id="sp">${SPORT_OPTS}</select></div>
         <div class="field"><label for="po">Position (optional)</label><input id="po" value="${esc(c.position || '')}"></div>
       </div>
-      <fieldset id="minor" class="card" style="border-color:var(--red)" hidden>
-        <legend>Under 18: parent or guardian consent</legend>
-        <p class="hint">Required before the first evaluation. Record the date the TFF consent form was signed.</p>
-        <div class="grid2">
-          <div class="field"><label for="gn">Parent or guardian name</label><input id="gn" value="${esc(c.guardian_name || '')}"></div>
-          <div class="field"><label for="gc">Consent form signed on</label><input id="gc" type="date" value="${esc(c.guardian_consent_at || '')}"></div>
-        </div>
-      </fieldset>
       <div class="actions"><button class="btn primary" type="submit">Save client</button>${id ? `<a class="btn" href="#/eval/new/${id}">Start evaluation</a>` : ''}</div>
       <div id="out" aria-live="polite"></div>
     </form>
@@ -210,14 +204,12 @@ async function viewClient(id) {
       <div><div class="who">${esc(e.eval_type)}</div><div class="meta">${esc(longDate(e.eval_date))} · ${e.results.length} tests</div></div>
       <div><span class="chip ${e.status}">${STATUS[e.status]}</span></div><div></div>
       <div class="actions"><a class="btn small" href="#/${e.status === 'draft' ? 'eval' : 'review'}/${e.id}">Open</a></div></li>`).join('')}</ul>` : '<p class="hint">No evaluations yet.</p>'}` : ''}`);
-  $('#sex').value = c.sex || ''; $('#pr').value = c.pronouns || ''; $('#sp').value = c.sport || 'general';
-  const minorToggle = () => { const d = $('#dob').value; $('#minor').hidden = !(d && ageOn(d, todayISO()) < 18); };
-  $('#dob').oninput = minorToggle; minorToggle();
+  $('#sex').value = c.sex || ''; $('#sp').value = c.sport || 'general';
   $('#f').onsubmit = async ev => {
     ev.preventDefault();
-    const row = { ...(id ? { id } : {}), name: $('#nm').value.trim(), dob: $('#dob').value, sex: $('#sex').value, pronouns: $('#pr').value,
-      sport: $('#sp').value, position: $('#po').value.trim(), guardian_name: $('#gn').value.trim(), guardian_consent_at: $('#gc').value || null };
-    const missing = [!row.name && 'name', !row.dob && 'date of birth', !row.sex && 'sex', !row.pronouns && 'pronouns'].filter(Boolean);
+    const row = { ...(id ? { id } : {}), name: $('#nm').value.trim(), dob: $('#dob').value, sex: $('#sex').value, pronouns: pronounsFor($('#sex').value),
+      sport: $('#sp').value, position: $('#po').value.trim() };
+    const missing = [!row.name && 'name', !row.dob && 'date of birth', !row.sex && 'sex'].filter(Boolean);
     if (missing.length) { $('#out').innerHTML = errBox(`Add the client’s ${missing.join(', ')}.`); return; }
     if (row.dob > todayISO()) { $('#out').innerHTML = errBox('The date of birth is in the future.'); return; }
     try { const saved = await store.saveClient(row); location.hash = `#/client/${saved.id}`; if (id) { $('#out').innerHTML = '<div class="msg ok">Saved.</div>'; } }
@@ -257,6 +249,7 @@ async function viewEval({ id, clientId }) {
       sport: base ? base.sport : client.sport || 'general', position: base ? base.position : client.position || '',
       addons: base ? base.addons : null, health_flags: [], warmup: base ? base.warmup : '', modifications: base ? base.modifications : '',
       height_in: null, weight_lb: null, resting_hr: null, coach_notes: '', next_checkin: '', skipped: [],
+      session_log: base && Array.isArray(base.session_log) ? base.session_log.filter(r => r && r.exercise).map(r => ({ exercise: r.exercise, sets: '', reps: '', weight: '' })) : [],
     };
   }
   const baselineOf = () => E.ev.baseline_id ? history.find(h => h.id === E.ev.baseline_id) : null;
@@ -331,7 +324,6 @@ async function viewEval({ id, clientId }) {
     const b = baselineOf();
     const active = E.tests.filter(t => !t.skipped).map(t => t.testId);
     const mins = minutesFor(active);
-    const isMinor = a < 18;
     const staffActive = staffList.filter(s => s.active || s.id === E.ev.staff_id);
     const removed = E.tests.filter(t => t.skipped && t.auto).map(t => TESTS[t.testId].name);
     shell('#/clients', `
@@ -339,7 +331,6 @@ async function viewEval({ id, clientId }) {
       <h1>${E.ev.eval_type === 'Re-Test' ? 'Re-test' : 'Baseline'} · ${esc(client.name)}</h1>
       <p class="sub">Age ${a} on the test date · ${esc(GROUPS[g].label)}${client.sex === 'unspecified' ? ' · sex not recorded, so every test is tracked' : ''}.</p>
       ${a < 10 ? '<div class="msg warn">Under 10: there are no published norms, so every test is tracked only.</div>' : ''}
-      ${isMinor && !client.guardian_consent_at ? `<div class="msg err">Record parent or guardian consent on the <a href="#/client/${client.id}">client’s profile</a> before saving this evaluation.</div>` : ''}
       <div class="stack">
       <section class="card stack" aria-labelledby="h-setup"><h2 id="h-setup">Setup</h2>
         <div class="grid4">
@@ -369,7 +360,10 @@ async function viewEval({ id, clientId }) {
         </div>
       </section>
       <div class="timebar ${mins > SETTINGS.sessionMinutes ? 'over' : ''}"><span>Run sheet · ${active.length} tests</span><span>About ${mins} of ${SETTINGS.sessionMinutes} min${mins > SETTINGS.sessionMinutes ? ' · drop an add-on' : ''}</span></div>
-      <section id="tests">${E.tests.map((t, i) => testCard(t, i, b)).join('')}</section>
+      <section id="tests">${(() => { let n = 0; return E.tests.map((t, i) => t.skipped ? '' : testCard(t, i, b, ++n)).join(''); })()}</section>
+      ${removedBox()}
+      ${addTestBox()}
+      ${sessionLogBox()}
       <section class="card stack"><h2>Notes for the report</h2>
         <div class="field"><label for="cn">Coach’s notes (goals, injuries, focus for the next block)</label><textarea id="cn" rows="4">${esc(E.ev.coach_notes || '')}</textarea>
           <span class="hint">The Coach’s Focus is written from these. Nothing here is invented.</span></div>
@@ -398,20 +392,56 @@ async function viewEval({ id, clientId }) {
       <input id="${idp}${i}-${f.k}" inputmode="${unit === 'time' ? 'text' : 'decimal'}" data-i="${i}" data-${attr}="${f.k}" value="${esc(rawOf(unit, values[f.k]))}"${unit === 'time' ? ' placeholder="m:ss"' : ''}></div>`).join('')}</div>`;
   }
 
-  function testCard(t, i, b) {
+  // Tests taken off the run sheet: kept here so they can go back on (never shown in the report).
+  function removedBox() {
+    const gone = E.tests.map((t, i) => [t, i]).filter(([t]) => t.skipped);
+    if (!gone.length) return '';
+    return `<section class="card stack" aria-labelledby="h-rem"><h2 id="h-rem">Removed from this evaluation (${gone.length})</h2>
+      <p class="hint">Not tested and never mentioned in the report.</p>
+      ${gone.map(([t, i]) => { const why = t.auto ? flagReason(t.testId, flags()) : '';
+        return `<div class="removed-row"><div><b>${esc(TESTS[t.testId].name)}</b>${why ? `<div class="hint">${esc(why)}</div>` : ''}</div>
+        <div class="field"><label for="sr${i}">Reason</label><select id="sr${i}" data-skipreason="${i}">${SKIP_REASONS.map(r => `<option${r === t.skipReason ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select></div>
+        <button class="btn small" type="button" data-addback="${i}">Add back</button></div>`; }).join('')}
+    </section>`;
+  }
+
+  // Any test from the full list can be added to this evaluation.
+  function addTestBox() {
+    const have = new Set(E.tests.map(t => t.testId));
+    const byCat = {};
+    Object.entries(TESTS).filter(([id]) => !have.has(id)).forEach(([id, T]) => { (byCat[T.category] = byCat[T.category] || []).push([id, T]); });
+    const cats = Object.keys(byCat).sort();
+    if (!cats.length) return '';
+    return `<section class="card stack" aria-labelledby="h-add"><h2 id="h-add">Add a test</h2>
+      <div class="add-row"><div class="field"><label for="addt">Any test from the full list</label><select id="addt"><option value="">Choose a test…</option>
+        ${cats.map(c => `<optgroup label="${esc(c)}">${byCat[c].map(([id, T]) => `<option value="${id}">${esc(T.name)} · ${T.minutes} min${flaggedOut(id, flags()) ? ' · flagged area' : ''}</option>`).join('')}</optgroup>`).join('')}
+      </select></div><button class="btn" type="button" id="addgo">Add test</button></div></section>`;
+  }
+
+  // Working weights from the session: exercise, sets, reps, weight. Printed on the report.
+  function sessionLogBox() {
+    const rows = E.ev.session_log || [];
+    const row = (r, i) => `<div class="log-row">
+      <div class="field"><label for="le${i}">Exercise</label><input id="le${i}" list="exlist" data-log="${i}" data-lk="exercise" value="${esc(r.exercise || '')}" placeholder="e.g. Goblet squat"></div>
+      <div class="field"><label for="ls${i}">Sets</label><input id="ls${i}" inputmode="numeric" data-log="${i}" data-lk="sets" value="${esc(r.sets ?? '')}"></div>
+      <div class="field"><label for="lr${i}">Reps</label><input id="lr${i}" inputmode="numeric" data-log="${i}" data-lk="reps" value="${esc(r.reps ?? '')}"></div>
+      <div class="field"><label for="lw${i}">Weight (lb)</label><input id="lw${i}" inputmode="decimal" data-log="${i}" data-lk="weight" value="${esc(r.weight ?? '')}" placeholder="BW for bodyweight"></div>
+      <button class="btn link" type="button" data-logdel="${i}" aria-label="Remove ${esc(r.exercise || 'this row')}">Remove</button></div>`;
+    return `<section class="card stack" aria-labelledby="h-log"><h2 id="h-log">Session log: weights and reps</h2>
+      <p class="hint">Exercises the client did today with the load used. They print on the report as “Today’s working weights”, and a re-test shows the baseline numbers next to them.</p>
+      <datalist id="exlist">${EXERCISES.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+      <div id="log">${rows.map(row).join('')}</div>
+      <div class="actions"><button class="btn small" type="button" id="logadd">+ Add exercise</button></div></section>`;
+  }
+
+  function testCard(t, i, b, shown) {
     const T = TESTS[t.testId];
     const br = b && b.results.find(r => r.test_id === t.testId);
-    const n = String(i + 1).padStart(2, '0');
+    const n = String(shown || i + 1).padStart(2, '0');
     const baseTxt = br ? (br.failed ? `FAIL (${displayExtra(t.testId, br.extra)})` : br.display) : '';
     const head = `<div class="trow-head"><span class="trow-num">${n}</span>
       <div><h3 class="trow-title">${esc(T.name)}</h3><div class="trow-sub">${esc(T.category)} · ${T.minutes} min${br ? ` · Baseline: ${esc(baseTxt)}` : ''}</div></div>
-      <label class="check"><input type="checkbox" data-skip="${i}"${t.skipped ? ' checked' : ''}> Skip</label></div>`;
-    if (t.skipped) {
-      const why = t.auto ? flagReason(t.testId, flags()) : '';
-      return `<div class="trow skipped" data-i="${i}">${head}${why ? `<p class="hint">${esc(why)}. Untick Skip to put it back if the client is cleared for it.</p>` : ''}
-        <div class="opts"><div class="field"><label for="sr${i}">Reason (never shown in the report)</label>
-        <select id="sr${i}" data-skipreason="${i}">${SKIP_REASONS.map(r => `<option${r === t.skipReason ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select></div></div></div>`;
-    }
+      <button class="btn small" type="button" data-remove="${i}" aria-label="Remove ${esc(T.name)} from this evaluation">Remove</button></div>`;
     const proto = `<details class="proto"><summary>How to run it</summary><p><b>Setup:</b> ${esc(T.setup)}</p><p><b>Tries and score:</b> ${esc(T.tries)}</p>
       ${T.easier ? `<p><b>Regression (if they can’t do it):</b> ${esc(T.easier)}</p>` : ''}${T.harder ? `<p><b>Progression (if it’s too easy):</b> ${esc(T.harder)}</p>` : ''}</details>`;
     let inputs;
@@ -515,13 +545,31 @@ async function viewEval({ id, clientId }) {
       replan();
     });
     $$('#main textarea, #main input:not([data-i]):not([data-set]):not([type=checkbox])').forEach(el => el.addEventListener('change', () => { collectSetup(); saveDraft(E); }));
-    $$('[data-skip]').forEach(cb => cb.onchange = () => {
-      const t = E.tests[+cb.dataset.skip];
-      t.skipped = cb.checked;
-      if (cb.checked) { t.skipReason = t.skipReason || SKIP_REASONS[5]; t.auto = false; }
-      else { if (t.auto) t.override = true; t.auto = false; t.skipReason = ''; }
+    const fixed = id => coreFor(E.ev.sport, age()).includes(id) || (baselineOf() && baselineOf().results.some(r => r.test_id === id));
+    $$('[data-remove]').forEach(b => b.onclick = () => {
+      const t = E.tests[+b.dataset.remove];
+      if (!fixed(t.testId)) { E.ev.addons = (E.ev.addons || []).filter(x => x !== t.testId); E.tests = E.tests.filter(x => x !== t); }
+      else { t.skipped = true; t.auto = false; t.skipReason = t.skipReason || SKIP_REASONS[5]; }
       rerender();
     });
+    $$('[data-addback]').forEach(b => b.onclick = () => {
+      const t = E.tests[+b.dataset.addback];
+      if (t.auto) t.override = true;
+      t.skipped = false; t.auto = false; t.skipReason = '';
+      rerender();
+    });
+    const addgo = $('#addgo'); if (addgo) addgo.onclick = () => {
+      const id = $('#addt').value; if (!id) return;
+      E.ev.addons = [...new Set([...(E.ev.addons || []), id])];
+      collectSetup(); plan();
+      const t = E.tests.find(x => x.testId === id);
+      if (t && t.auto) { t.override = true; t.skipped = false; t.auto = false; t.skipReason = ''; }
+      saveDraft(E); render();
+      const card = $(`[data-remove="${E.tests.indexOf(t)}"]`); if (card) card.closest('.trow').scrollIntoView({ block: 'center' });
+    };
+    $('#logadd').onclick = () => { collectSetup(); E.ev.session_log = [...(E.ev.session_log || []), { exercise: '', sets: '', reps: '', weight: '' }]; saveDraft(E); render(); const l = $$('[data-lk="exercise"]').at(-1); if (l) l.focus(); };
+    $$('[data-logdel]').forEach(b => b.onclick = () => { collectSetup(); E.ev.session_log.splice(+b.dataset.logdel, 1); saveDraft(E); render(); });
+    $$('[data-log]').forEach(inp => inp.addEventListener('input', () => { E.ev.session_log[+inp.dataset.log][inp.dataset.lk] = inp.value; saveDraft(E); }));
     $$('[data-skipreason]').forEach(s => s.onchange = () => { E.tests[+s.dataset.skipreason].skipReason = s.value; saveDraft(E); });
     $$('[data-fail]').forEach(cb => cb.onchange = () => {
       const t = E.tests[+cb.dataset.fail];
@@ -565,6 +613,16 @@ async function viewEval({ id, clientId }) {
     if (!E.ev.staff_id) problems.push('Pick who’s testing (top of Setup).');
     E.tests.forEach((t, i) => { if (!t.skipped) { const p = validateRow({ testId: t.testId, values: t.values, failed: t.failed, extra: t.extra }); if (p.length) problems.push(`${String(i + 1).padStart(2, '0')} ${TESTS[t.testId].name}: ${p[0]}`); } });
     if (E.ev.eval_date > todayISO()) problems.unshift('The test date is in the future.');
+    const log = (E.ev.session_log || []).map(r => ({ exercise: String(r.exercise || '').trim(), sets: String(r.sets ?? '').trim(), reps: String(r.reps ?? '').trim(), weight: String(r.weight ?? '').trim() }))
+      .filter(r => r.exercise || r.sets || r.reps || r.weight);
+    log.forEach(r => {
+      const nm = r.exercise || 'A session log row';
+      if (!r.exercise) problems.push('Session log: a row has numbers but no exercise name.');
+      else if (!r.reps && !r.weight) problems.push(`Session log: add reps or weight for ${nm}.`);
+      if (r.sets && !/^\d{1,2}$/.test(r.sets)) problems.push(`Session log: sets for ${nm} should be a whole number.`);
+      if (r.reps && !/^\d{1,3}(\s*(s|sec|m|yd))?$/i.test(r.reps)) problems.push(`Session log: reps for ${nm} should be a number (or seconds like 30s).`);
+      if (r.weight && !/^(bw|\d{1,4}(\.\d)?)$/i.test(r.weight)) problems.push(`Session log: weight for ${nm} should be pounds (a number) or BW.`);
+    });
     if (problems.length) { out.innerHTML = `<div class="msg err" role="alert">Fix these before saving:<ul>${problems.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>`; return; }
     if (!E.tests.some(t => !t.skipped)) { out.innerHTML = errBox('Record at least one test.'); return; }
     rememberStaff(E.ev.staff_id);
@@ -576,7 +634,7 @@ async function viewEval({ id, clientId }) {
       return { sort: i, test_id: t.testId, failed: !!t.failed, extra: t.extra || null, modified: !!t.modified && !t.failed, setting: t.setting || '', vals,
         display: t.failed ? 'Not yet' : displayResult(t.testId, vals), status: r.status, band: r.band };
     });
-    const ev = { ...E.ev, age_years: a, skipped: E.tests.filter(t => t.skipped).map(t => ({ test_id: t.testId, reason: t.skipReason })) };
+    const ev = { ...E.ev, session_log: log.map(r => ({ ...r, sets: r.sets ? Number(r.sets) : null, weight: /^bw$/i.test(r.weight) ? 'BW' : r.weight ? Number(r.weight) : null })), age_years: a, skipped: E.tests.filter(t => t.skipped).map(t => ({ test_id: t.testId, reason: t.skipReason })) };
     delete ev._results;
     // Changing results after writing means the text is out of date.
     if (ev.report && (ev.report.tests || []).length !== results.length) { ev.report = null; ev.status = 'draft'; }
@@ -713,7 +771,7 @@ async function viewReview(id) {
 async function seedDemo() {
   const eddy = await store.saveStaff({ full_name: 'Eddy Paez', credential: 'NASM-CPT', email: 'eddy@totalformfitness.com', active: true });
   await store.saveStaff({ full_name: 'Jordan Reyes', credential: 'CSCS', email: 'jordan@totalformfitness.com', active: true });
-  const mila = await store.saveClient({ name: 'Mila Kostel', dob: '2012-06-15', sex: 'female', pronouns: 'she/her', sport: 'soccer', position: 'Midfielder', guardian_name: 'Ana Kostel', guardian_consent_at: '2026-10-28' });
+  const mila = await store.saveClient({ name: 'Mila Kostel', dob: '2012-06-15', sex: 'female', pronouns: 'she/her', sport: 'soccer', position: 'Midfielder' });
   await store.saveClient({ name: 'Robert Hale', dob: '1954-03-02', sex: 'male', pronouns: 'he/him', sport: 'general', position: '' });
   const vals = { grip: { r: 58, l: 54 }, broad_jump: { v: 62 }, situps: { v: 21 }, flexed_arm_hang: { v: 9.4 }, pushups_90: null, shuttle_10x5: { v: 21.3 }, shuttle_5105: { r: 5.6, l: 5.8 }, sprint_10_20: { s10: 2.05, s20: 3.62 }, copenhagen: { r: 28, l: 22 } };
   const a = ageOn(mila.dob, '2026-10-30');

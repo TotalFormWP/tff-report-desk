@@ -104,11 +104,28 @@ export function assembleReportData({ evaluation, client, results, baseline = nul
     whyWeTest: report.why_we_test || [],
     tests,
     progress,
+    workingWeights: workingWeights(evaluation.session_log, baseline && baseline.evaluation.session_log),
     coachFocus: report.coach_focus || [],
     nextCheckin: evaluation.next_checkin || '',
     coachNotes: evaluation.coach_notes || '',
     signoffName: [profile?.full_name, profile?.credential].filter(Boolean).join(', '),
   };
+}
+
+// Session log rows → printable lines. Re-tests show the same exercise's baseline load beside it.
+export function fmtLoad(r) {
+  if (!r) return '';
+  const w = String(r.weight ?? '').trim();
+  const load = !w ? '' : /^bw$/i.test(w) ? 'bodyweight' : `${w} lb`;
+  const sr = [r.sets ? `${r.sets} × ` : '', r.reps ? `${r.reps}` : ''].join('');
+  return [sr, load].filter(Boolean).join(' @ ');
+}
+export function workingWeights(log, baseLog) {
+  const key = x => String(x || '').trim().toLowerCase();
+  const base = new Map((baseLog || []).filter(r => r && r.exercise).map(r => [key(r.exercise), r]));
+  return (log || []).filter(r => r && String(r.exercise || '').trim()).map(r => ({
+    exercise: String(r.exercise).trim(), today: fmtLoad(r), baseline: base.has(key(r.exercise)) ? fmtLoad(base.get(key(r.exercise))) : '',
+  }));
 }
 
 const CSS = `
@@ -239,6 +256,10 @@ const LAYOUT_SCRIPT = `
   c.appendChild(table);
   if (!fits(c)) { c.removeChild(table); c = newPage(); c.appendChild(label('Tracking')); c.appendChild(table); }
 
+  var ww = src.querySelector('[data-part=weights]');
+  if (ww) { var wk = Array.prototype.slice.call(ww.children); wk.forEach(function(n){ c.appendChild(n); });
+    if (!fits(c)) { wk.forEach(function(n){ c.removeChild(n); }); c = newPage(); wk.forEach(function(n){ c.appendChild(n); }); } }
+
   var prog = src.querySelector('[data-part=progress]');
   if (prog) { c = newPage(); Array.prototype.slice.call(prog.children).forEach(function(n){ c.appendChild(n); }); }
 
@@ -337,6 +358,11 @@ export function buildReportHTML(data, { placeholders = false } = {}) {
     <div class="next-block"><div class="heading">What's Next</div><p>${esc(whatsNextLine(data))}</p></div>
   </div>
   <table class="track"><tr><th>Assessment</th><th>Baseline</th><th>Re-Test</th></tr>${trackRows}</table>
+  ${data.workingWeights && data.workingWeights.length ? `<div data-part="weights">
+    <h2 class="section-label" style="margin-top:22px">Today's Working Weights</h2>
+    <table class="track"><tr><th>Exercise</th><th>Today</th>${retest ? '<th>Baseline</th>' : ''}</tr>
+    ${data.workingWeights.map(w => `<tr><td class="metric">${esc(w.exercise)}</td><td>${esc(w.today)}</td>${retest ? `<td class="${w.baseline ? '' : 'dash'}">${esc(w.baseline || '—')}</td>` : ''}</tr>`).join('')}</table>
+  </div>` : ''}
   ${progress}
 </div>
 <script>${LAYOUT_SCRIPT}</script>

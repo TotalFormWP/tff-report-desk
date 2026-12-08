@@ -6,7 +6,6 @@
 --     Signed-out visitors see nothing. Sign-ups are turned off in Supabase, so nobody can make
 --     their own account.
 --   • Each evaluation records which staff member ran it; that person signs the report and gets the email.
---   • A client under 18 can't be evaluated until a parent or guardian's consent is recorded.
 --   • A result can never be saved with a blank value, including one side of a right/left test.
 
 -- ── Staff (who signs each report) ───────────────────────────────────────────
@@ -25,11 +24,11 @@ create table if not exists public.clients (
   name                 text not null check (length(trim(name)) > 0),
   dob                  date not null,
   sex                  text not null check (sex in ('female', 'male', 'unspecified')),  -- used only to pick norms
-  pronouns             text not null default 'they/them' check (pronouns in ('she/her', 'he/him', 'they/them')),
+  pronouns             text not null default 'they/them' check (pronouns in ('she/her', 'he/him', 'they/them')),  -- set from sex by the site
   sport                text not null default 'general',
   position             text not null default '',
   guardian_name        text not null default '',
-  guardian_consent_at  date,          -- date the parent/guardian consent form was signed (required under 18)
+  guardian_consent_at  date,          -- no longer used (TFF handles consent on its own paperwork)
   archived             boolean not null default false,
   created_at           timestamptz not null default now()
 );
@@ -47,7 +46,8 @@ create table if not exists public.evaluations (
   sport          text not null default 'general',
   position       text not null default '',
   addons         text[] not null default '{}',
-  skipped        jsonb not null default '[]',  -- tests planned but removed: [{test_id, reason}] (never in the report)
+  skipped        jsonb not null default '[]',   -- tests planned but removed: [{test_id, reason}] (never in the report)
+  session_log    jsonb not null default '[]',   -- exercises done in the session: [{exercise, sets, reps, weight}]
   health_flags   text[] not null default '{}',
   warmup         text not null default '',    -- what was done, repeated at the re-test
   modifications  text not null default '',
@@ -118,20 +118,12 @@ drop trigger if exists evaluations_touch on public.evaluations;
 create trigger evaluations_touch before update on public.evaluations
   for each row execute function public.touch_updated_at();
 
--- Minors: no evaluation without recorded parent/guardian consent.
-create or replace function public.require_minor_consent() returns trigger
-language plpgsql security definer set search_path = public as $$
-declare c record;
-begin
-  select dob, guardian_consent_at into c from public.clients where id = new.client_id;
-  if c.dob is not null and new.eval_date < (c.dob + interval '18 years')::date and c.guardian_consent_at is null then
-    raise exception 'Parent or guardian consent must be recorded before evaluating a client under 18.';
-  end if;
-  return new;
-end $$;
+-- Projects created before the session log existed get the column here.
+alter table public.evaluations add column if not exists session_log jsonb not null default '[]';
+
+-- Consent is handled on TFF's own paperwork, so the database doesn't check it.
 drop trigger if exists evaluations_minor_consent on public.evaluations;
-create trigger evaluations_minor_consent before insert or update of client_id, eval_date on public.evaluations
-  for each row execute function public.require_minor_consent();
+drop function if exists public.require_minor_consent();
 
 -- ── Keep-alive (the daily ping reads this so the free project never pauses) ──
 create table if not exists public.keepalive (id int primary key);

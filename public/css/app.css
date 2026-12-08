@@ -183,3 +183,13 @@ table.std th, table.std td{ text-align:left; padding:8px 10px; border-bottom:1px
 table.std th{ font:600 12px/1.2 var(--label); text-transform:uppercase; letter-spacing:.6px; color:var(--muted); }
 .card table.std{ display:block; overflow-x:auto; }
 @media (min-width:700px){ .card table.std{ display:table; } }
+
+/* Removed tests, add a test, session log */
+.removed-row{ display:grid; grid-template-columns:1fr minmax(160px,220px) auto; gap:12px; align-items:end; padding:10px 0; border-top:1px solid var(--hair); }
+.add-row{ display:grid; grid-template-columns:1fr auto; gap:12px; align-items:end; }
+.log-row{ display:grid; grid-template-columns:2fr 70px 90px 110px auto; gap:10px; align-items:end; padding:8px 0; border-top:1px solid var(--hair); }
+@media (max-width:640px){
+  .removed-row, .add-row{ grid-template-columns:1fr; }
+  .log-row{ grid-template-columns:1fr 1fr 1fr; }
+  .log-row .field:first-child{ grid-column:1 / -1; }
+}

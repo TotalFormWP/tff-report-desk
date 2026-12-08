@@ -83,7 +83,6 @@ The old GitHub Pages site (`totalformwp.github.io/tff-report-desk`) keeps workin
 
 **Someone can't sign in.** Check the shared email and password. To change the password (for example when someone leaves): Supabase → Authentication → Users → the shared user → **Reset password** or **Update user**, then tell the team the new one. Everyone signed in stays signed in until they sign out.
 
-**"Record parent or guardian consent".** Clients under 18 need the consent date on their profile before their first evaluation. Open the client, fill in the guardian name and the date the TFF consent form was signed, and save.
 
 **The team changed its mind on youth push-ups.** In `public/js/catalog.js`, change `youthPushupsRated: true` to `false` and commit. Youth push-ups then become tracked, like adults.
 

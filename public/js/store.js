@@ -9,7 +9,6 @@ import { numberWarnings } from './checks.js';
 const must = ({ data, error }) => { if (error) throw new Error(friendlyDbError(error.message)); return data; };
 
 function friendlyDbError(msg) {
-  if (/consent/i.test(msg)) return 'Record the parent or guardian consent on the client’s profile before evaluating a client under 18.';
   if (/vals_complete/.test(msg)) return 'A result has a blank value. Fill in every box (both sides for right/left tests) or skip the test.';
   if (/one_result_per_test/.test(msg)) return 'That test is already recorded on this evaluation.';
   if (/JWT|expired/i.test(msg)) return 'Your sign-in expired. Please sign in again.';
@@ -82,12 +81,6 @@ export function demoStore() {
     const staff = S.staff.find(x => x.id === e.staff_id) || {};
     return { evaluation: e, client, results: S.results.filter(r => r.evaluation_id === evId), baseline: base ? { evaluation: base, results: base.results } : null, profile: staff };
   };
-  const minorCheck = e => {
-    const c = S.clients.find(x => x.id === e.client_id);
-    const [y, m, d] = c.dob.split('-').map(Number);
-    const adult = `${y + 18}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-    if (e.eval_date < adult && !c.guardian_consent_at) throw new Error('Record the parent or guardian consent on the client’s profile before evaluating a client under 18.');
-  };
 
   return {
     demo: true,
@@ -109,7 +102,6 @@ export function demoStore() {
     async clientEvaluations(cid) { return S.evaluations.filter(e => e.client_id === cid).map(withResults).sort((a, b) => a.eval_date.localeCompare(b.eval_date)); },
     async evaluation(eid) { const e = S.evaluations.find(x => x.id === eid); return { ...withResults(e), client: S.clients.find(c => c.id === e.client_id) }; },
     async saveEvaluation(ev, results) {
-      minorCheck(ev);
       let e = ev.id && S.evaluations.find(x => x.id === ev.id);
       if (e) Object.assign(e, ev); else { if (!ev.staff_id) throw new Error('Pick who’s testing.');
       e = { status: 'draft', report: null, ...ev, id: id() }; S.evaluations.push(e); }

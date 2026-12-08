@@ -409,6 +409,9 @@ function fiveBand(x, cuts, lower) {
   if (x >= c80) return 'excellent'; if (x >= c60) return 'above'; if (x >= c40) return 'average'; if (x >= c20) return 'below'; return 'poor';
 }
 
+// Pronouns come from the sex picked on the client profile (no separate question).
+export const pronounsFor = sex => sex === 'female' ? 'she/her' : sex === 'male' ? 'he/him' : 'they/them';
+
 export function pronounSet(p) {
   if (p === 'he/him') return { sub: 'he', obj: 'him', pos: 'his' };
   if (p === 'she/her') return { sub: 'she', obj: 'her', pos: 'her' };

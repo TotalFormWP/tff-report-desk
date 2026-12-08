@@ -1,5 +1,6 @@
 """End-to-end click-through of the trainer site in demo mode (no accounts needed).
 Usage: python3 tests/ui-demo.py <base_url> <screenshot_dir>"""
+import re
 import sys, os
 from playwright.sync_api import sync_playwright, expect
 
@@ -95,22 +96,42 @@ with sync_playwright() as p:
     expect(page.get_by_text('On its way')).to_be_visible()
     shot(page, '05-sent')
 
-    # 3. New minor client without consent is blocked; adding consent fixes it.
+    # 3. New youth client: no pronoun or consent questions. Remove tests, add one from the full list, log weights.
     page.goto(f'{BASE}/?demo#/client/new')
-    page.fill('#nm', 'Leo Park'); page.fill('#dob', '2015-04-02')
-    page.select_option('#sex', 'male'); page.select_option('#pr', 'he/him'); page.select_option('#sp', 'baseball')
-    expect(page.locator('#minor')).to_be_visible()
+    expect(page.locator('#pr')).to_have_count(0)
+    page.fill('#nm', 'Leo Park'); page.fill('#dob', '2012-04-02')
+    page.select_option('#sex', 'male'); page.select_option('#sp', 'baseball')
     page.get_by_role('button', name='Save client').click()
     page.get_by_role('link', name='Start evaluation').click()
-    expect(page.get_by_text('Record parent or guardian consent')).to_be_visible()
+    expect(page.get_by_text('consent')).to_have_count(0)
     page.select_option('#who', label='Eddy Paez')
     page.fill('#f0-r', '40'); page.fill('#f0-l', '38')
-    for i in range(1, 12):
-        if page.locator(f'[data-skip="{i}"]').count():
-            page.check(f'[data-skip="{i}"]')
-    page.get_by_role('button', name='Save', exact=True).click()
-    expect(page.locator('#out')).to_contain_text('consent')
-    shot(page, '06-minor-blocked')
+    # Remove everything except grip.
+    while page.locator('#tests [data-remove]').count() > 1:
+        page.locator('#tests [data-remove]').nth(1).click()
+    expect(page.get_by_role('heading', name=re.compile('Removed from this evaluation'))).to_be_visible()
+    # Put one back, then add a test that isn't in the battery.
+    page.locator('.removed-row').first.get_by_role('button', name='Add back').click()
+    page.locator('#tests [data-remove]').nth(1).click()
+    page.select_option('#addt', 'plank')
+    page.get_by_role('button', name='Add test').click()
+    expect(page.locator('#tests .trow', has_text='Plank')).to_be_visible()
+    plank = page.locator('#tests .trow', has_text='Plank')
+    plank.locator('input[id^="f"]').first.fill('1:30')
+    # Session log.
+    page.get_by_role('button', name='+ Add exercise').click()
+    page.fill('#le0', 'Goblet squat'); page.fill('#ls0', '3'); page.fill('#lr0', '8'); page.fill('#lw0', '35')
+    page.get_by_role('button', name='+ Add exercise').click()
+    page.fill('#le1', 'Push-up'); page.fill('#lr1', '12'); page.fill('#lw1', 'BW')
+    shot(page, '06-youth-edit')
+    page.get_by_role('button', name='Save & write report').click()
+    expect(page.get_by_role('heading', name='Review report')).to_be_visible()
+    frame = page.frame_locator('#pv')
+    expect(frame.get_by_text("Today's Working Weights")).to_be_visible()
+    expect(frame.get_by_text('3 × 8 @ 35 lb')).to_be_visible()
+    expect(frame.get_by_text('12 @ bodyweight')).to_be_visible()
+    expect(frame.locator('.row', has_text='Plank')).to_be_visible()
+    shot(page, '06b-youth-report')
 
     # 4. Older adult: Senior Fitness Test ratings and movement assessment.
     page.goto(f'{BASE}/?demo#/clients')
@@ -119,18 +140,17 @@ with sync_playwright() as p:
     page.fill('#f2-v', '13')
     expect(page.locator('#band2')).to_contain_text('Within the normal range for men 70–74')
     page.check('[data-flag="shoulder"]')
-    expect(page.locator('.trow.skipped', has_text='30-Second Arm Curl')).to_be_visible()
-    expect(page.locator('.trow.skipped', has_text='Back Scratch')).to_be_visible()
+    expect(page.locator('.removed-row', has_text='30-Second Arm Curl')).to_be_visible()
+    expect(page.locator('.removed-row', has_text='Back Scratch')).to_be_visible()
     expect(page.get_by_text('Removed for the flagged areas')).to_be_visible()
     # Movement push and pull stations are removed, not scored.
     expect(page.locator('.station.skipped', has_text='Push')).to_be_visible()
     expect(page.locator('.station.skipped', has_text='Pull')).to_be_visible()
     # Trainer can put a test back.
-    row = page.locator('.trow.skipped', has_text='Back Scratch')
-    row.locator('[data-skip]').click()
-    expect(page.locator('.trow:not(.skipped)', has_text='Back Scratch')).to_be_visible()
+    page.locator('.removed-row', has_text='Back Scratch').get_by_role('button', name='Add back').click()
+    expect(page.locator('#tests .trow', has_text='Back Scratch')).to_be_visible()
     page.uncheck('[data-flag="shoulder"]')
-    expect(page.locator('.trow:not(.skipped)', has_text='30-Second Arm Curl')).to_be_visible()
+    expect(page.locator('#tests .trow', has_text='30-Second Arm Curl')).to_be_visible()
     shot(page, '07-senior')
 
     # 4b. Standards lookup and Staff page.

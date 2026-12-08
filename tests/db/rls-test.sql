@@ -17,14 +17,10 @@ insert into public.evaluations (id, client_id, staff_id, eval_date, eval_type, a
   ('eeeeeeee-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000002', '55555555-0000-0000-0000-000000000001', '2026-12-01', 'Baseline', 14);
 do $$ begin raise notice 'ok 0 - signed in: can add staff, clients and evaluations'; end $$;
 
-do $$ begin
-  insert into public.evaluations (client_id, staff_id, eval_date, eval_type, age_years)
-  values ('aaaaaaaa-0000-0000-0000-000000000003', '55555555-0000-0000-0000-000000000001', '2026-12-01', 'Baseline', 13);
-  raise exception 'FAIL: minor evaluated without consent';
-exception when raise_exception then
-  if sqlerrm like 'FAIL%' then raise; end if;
-  raise notice 'ok 1 - minor without consent blocked';
-end $$;
+insert into public.evaluations (client_id, staff_id, eval_date, eval_type, age_years, session_log)
+  values ('aaaaaaaa-0000-0000-0000-000000000003', '55555555-0000-0000-0000-000000000001', '2026-12-01', 'Baseline', 13,
+          '[{"exercise": "Goblet squat", "sets": 3, "reps": "8", "weight": 35}]');
+do $$ begin raise notice 'ok 1 - youth evaluated with no consent record, session log saved'; end $$;
 
 do $$ begin
   insert into public.evaluations (client_id, eval_date, eval_type, age_years)
