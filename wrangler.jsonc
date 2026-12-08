@@ -20,8 +20,8 @@
   "triggers": { "crons": ["17 11 * * *"] },
 
   "vars": {
-    "SUPABASE_URL": "https://FILL-IN.supabase.co",               // FILL IN: Supabase → Project Settings → API
-    "SUPABASE_ANON_KEY": "FILL-IN",                              // FILL IN: the "anon public" key from the same page
+    "SUPABASE_URL": "https://isqxgbibsornwrzxzsop.supabase.co",
+    "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlzcXhnYmlic29ybndyenh6c29wIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3Mjg2ODIsImV4cCI6MjExMjMwNDY4Mn0.pFpIDZsh6C-gIwCir64w1VAHKv28HqNKx7zKHr25C2s",  // public by design; the database rules protect the data
     "EMAIL_FROM": "TFF Reports <onboarding@resend.dev>",         // Works with no domain: every report goes to the shared login's inbox.
                                                                  // After verifying totalformfitness.com in Resend, change to
                                                                  // "TFF Reports <reports@totalformfitness.com>" to email each trainer too.
