@@ -101,7 +101,7 @@ function viewStaff(first) {
     <div>${s.active ? '' : '<span class="chip draft">Inactive</span>'}</div><div></div>
     <div class="actions"><button class="btn small" data-edit="${s.id}">Edit</button></div></li>`).join('');
   shell('#/staff', `<h1>Staff</h1>
-    <p class="sub">${first ? 'Add your trainers first. ' : ''}Each evaluation asks who’s testing. That person signs the report, and the PDF is emailed to them (with a copy to the shared TFF inbox).</p>
+    <p class="sub">${first ? 'Add your trainers first. ' : ''}Each evaluation asks who’s testing. That person signs the report. Anyone can download the PDF from the report screen, and “Email PDF” sends a copy to the TFF inbox.</p>
     ${rows ? `<ul class="list">${rows}</ul>` : ''}
     <form id="f" class="card stack" style="max-width:640px;margin-top:20px"><h2 id="fh">Add a trainer</h2>
       <input type="hidden" id="sid">
@@ -616,7 +616,7 @@ async function viewReview(id) {
         <div class="preview-wrap"><iframe id="pv" title="Report preview"></iframe></div>
       </div>
       <div class="sticky-actions"><div id="out" aria-live="polite"></div><div class="actions">
-        ${report ? `<button class="btn primary" id="send">${e.status === 'sent' ? 'Send again' : e.status === 'failed' ? 'Send again' : `Email to ${esc(signer.full_name ? signer.full_name.split(' ')[0] : 'the tester')}`}</button>
+        ${report ? `<button class="btn primary" id="send">${e.status === 'sent' ? 'Send again' : e.status === 'failed' ? 'Send again' : 'Email PDF'}</button>
         <button class="btn" id="dl">Download PDF</button><button class="btn" id="rewrite">Rewrite with AI</button>` : ''}
       </div></div>`);
     preview(data); warnings(data);

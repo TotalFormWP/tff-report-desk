@@ -8,7 +8,7 @@ export function numberWarnings(data, report) {
   const known = new Set();
   const add = s => (String(s ?? '').match(/\d+(?:[.:]\d+)?/g) || []).forEach(x => { known.add(x); known.add(x.replace(/\.0+$/, '')); });
   data.tests.forEach(t => {
-    add(t.result); add(t.baseline); add(t.name); add(t.category);
+    add(t.result); add(t.baseline); add(t.name); add(t.category); add(t.extraLine); add(t.baselineExtra);
     if (t.rating) { add(t.rating.wording); add(t.rating.reference); }
     if (t.change) { add(t.change.text); add(Math.abs(t.change.diff)); add(Math.round(Math.abs(t.change.diff) * 100) / 100); add(Math.abs(t.change.pct)); }
   });

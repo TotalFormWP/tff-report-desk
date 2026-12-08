@@ -211,6 +211,13 @@ test('number check flags invented numbers but not real ones', () => {
   assert.deepEqual(w.map(x => x.number), ['85']);
 });
 
+test('number check accepts easier- and harder-version results', () => {
+  const data = assembleReportData({ evaluation: teen.baseline, client: teen.client, results: teen.baselineResults(), profile });
+  const pu = data.tests.findIndex(t => t.failed);
+  const report = { why_we_test: ['x'], tests: data.tests.map((t, i) => i === pu ? 'She did 9 knee push-ups.' : 'Fine.'), coach_focus: ['y'] };
+  assert.deepEqual(numberWarnings(data, report), []);
+});
+
 test('the AI never receives a rating label, band or percentile', async () => {
   let seen = '';
   const spy = { run: async (_m, { messages }) => { seen = messages[1].content; throw new Error('x'); } };

@@ -91,7 +91,7 @@ with sync_playwright() as p:
     expect(frame.get_by_text('What it shows').first).to_be_visible()
     expect(frame.get_by_text('Passed the standard version for the first time').first).to_be_visible()
     shot(page, '04-review')
-    page.get_by_role('button', name='Email to Eddy').click()
+    page.get_by_role('button', name='Email PDF').click()
     expect(page.get_by_text('On its way')).to_be_visible()
     shot(page, '05-sent')
 
