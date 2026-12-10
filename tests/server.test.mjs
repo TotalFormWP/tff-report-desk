@@ -238,7 +238,7 @@ test('read-workout: AI lines become a draft to check', async () => {
   const j = await r.json();
   assert.equal(r.status, 200, JSON.stringify(j));
   assert.equal(j.source, 'ai');
-  assert.match(prompt, /Seated cable row/);
+  assert.match(prompt, /Never invent/);
   assert.equal(j.draft.client_id, 'c1');
   assert.equal(j.draft.workout_date, '2026-12-10');
   assert.equal(j.draft.entries.length, 2);
@@ -254,4 +254,14 @@ test('read-workout: AI down or empty → the built-in reader still gives a draft
   assert.equal(j.draft.entries[0].sets[0].weight_lb, 35);
   const empty = await call(env(goodAI), '/api/read-workout', { body: { text: '' } });
   assert.equal(empty.status, 400);
+});
+
+test('read-workout: a number the trainer never said is dropped and flagged', async () => {
+  const ai = { run: async () => ({ response: 'CLIENT: Mila\nDATE: today\ncable rows | 3 | 10 | 20 | - | -\ngoblet squat | 3 | 10 | 35 | - | -' }) };
+  const r = await call(env(ai), '/api/read-workout', { body: { text: 'Mila did cable rows, three sets at 20 lb, and goblet squats 3x10 at 16 kg', today: '2026-12-10' } });
+  const j = await r.json();
+  assert.equal(j.draft.entries[0].sets[0].reps, null);      // reps were never said for the rows (the 10 belongs to the squats)
+  assert.equal(j.draft.entries[0].sets[0].weight_lb, 20);
+  assert.equal(j.draft.entries[1].sets[0].reps, 10);
+  assert.equal(j.draft.entries[1].sets[0].weight_lb, 35);   // 16 kg ≈ 35 lb
 });

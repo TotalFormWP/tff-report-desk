@@ -173,20 +173,21 @@ Write ONLY these lines, nothing else:
 LINE_FORMAT
 
 Rules:
-- One exercise line per exercise, in the order said. Use the exercise words the trainer used; if it clearly matches a name in the
-  exercise list, write that name instead.
-- Never invent numbers. Anything not said is ?. Write - for time or distance that doesn't apply.
+- One exercise line per exercise, in the order said. Copy the trainer's exact words for the exercise (for example "cable rows").
+  Do not rename it, correct it or swap it for a similar exercise.
+- Never invent or assume a number. If the trainer did not say the reps, write ? for reps. If they did not say a weight, write ?.
+  Write - for time or distance that doesn't apply.
 - "3 sets of 10" means sets 3, reps 10. "3x10" means the same. "20 steps" or "10 each side" are reps.
 - Weight is in pounds: convert kilograms (1 kg = 2.2 lb). "bodyweight", "no weight" or a body-weight exercise said without a weight means bodyweight.
 - If weights or reps differ by set, list them in order separated by commas.
 - Holds and timed work go in time (seconds). Carries, sled pushes and runs go in distance (yards; convert meters).`;
 
-export async function readWorkout(env, text, exerciseNames) {
+export async function readWorkout(env, text) {
   if (!env.AI) return null;
   try {
     const raw = await env.AI.run(env.AI_MODEL || DEFAULT_MODEL, {
       messages: [
-        { role: 'system', content: WORKOUT_SYSTEM.replace('LINE_FORMAT', LINE_FORMAT) + `\n\nExercise list: ${exerciseNames.join('; ')}` },
+        { role: 'system', content: WORKOUT_SYSTEM.replace('LINE_FORMAT', LINE_FORMAT) },
         { role: 'user', content: 'Session summary:\n' + String(text).slice(0, 3000) },
       ],
       max_tokens: 900,

@@ -145,6 +145,40 @@ export function roughParse(text, exercises, clients) {
   return out;
 }
 
+// Every number the trainer actually said, plus its unit conversions. A number from the AI that isn't
+// here was made up, so it's dropped and the check screen asks for it instead.
+export function saidNumbers(text) {
+  const t = String(text || '').toLowerCase();
+  const nums = [...t.matchAll(/\d+(?:\.\d+)?/g)].map(m => Number(m[0]));
+  Object.entries(WORD_NUMS).forEach(([w, n]) => { if (new RegExp(`\\b${w}\\b`).test(t)) nums.push(n); });
+  [...t.matchAll(/(\d+):(\d{2})/g)].forEach(m => nums.push(Number(m[1]) * 60 + Number(m[2])));
+  const out = new Set();
+  nums.forEach(n => { [n, n * 60, Math.round(n * 2.2046), Math.round(n * 2.2), Math.round(n * 1.0936), Math.round(n * 1760), Math.round(n * 3) / 1].forEach(x => out.add(x)); });
+  return out;
+}
+export function dropInvented(parsed, text) {
+  const low = String(text || '').toLowerCase();
+  // Where each exercise was mentioned, so its numbers are checked against the words around it.
+  const at = parsed.entries.map(en => { const i = low.indexOf(String(en.said || '').toLowerCase()); return i >= 0 ? i : -1; });
+  const found = at.every(i => i >= 0) && at.every((v, i) => i === 0 || v > at[i - 1]);
+  parsed.entries.forEach((en, i) => {
+    let ok;
+    if (found) {
+      const from = i === 0 ? 0 : at[i - 1] + String(parsed.entries[i - 1].said).length;
+      const to = i === at.length - 1 ? low.length : at[i + 1];
+      ok = saidNumbers(low.slice(from, to));
+    } else ok = saidNumbers(low);
+    const bad = v => v != null && !ok.has(Number(v));
+    en.sets.forEach(s => {
+      if (bad(s.reps)) s.reps = null;
+      if (s.weight_lb !== undefined && bad(s.weight_lb)) s.weight_lb = undefined;
+      if (bad(s.seconds)) s.seconds = null;
+      if (bad(s.distance_yd)) s.distance_yd = null;
+    });
+  });
+  return parsed;
+}
+
 // Turns parsed words into a workout draft for the check screen, with everything that needs a look flagged.
 export function buildDraft(parsed, { clients, exercises, today, staffId }) {
   const candidates = matchClients(parsed.clientSaid, clients);
