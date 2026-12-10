@@ -5,12 +5,14 @@
 //   POST /api/generate   → writes the report text (AI, or built-in text as a fallback) for review
 //   POST /api/send       → builds the PDF and emails it to the trainer
 //   GET  /api/pdf?id=…   → downloads the PDF without emailing
+//   POST /api/read-workout → turns a trainer's spoken/typed session summary into a workout draft to check
 //
 // Once a day a scheduled ping keeps the free Supabase project from pausing.
 
 import { assembleReportData, buildReportHTML, reportFileName } from '../public/js/report.js';
 import { validateRow, TESTS } from '../public/js/catalog.js';
-import { writeReport, numberWarnings, FriendlyError } from './ai.js';
+import { writeReport, numberWarnings, FriendlyError, readWorkout } from './ai.js';
+import { parseLines, roughParse, buildDraft } from '../public/js/workouts.js';
 import { renderPdf } from './pdf.js';
 import { sendReportEmail } from './email.js';
 import { getUser, sb, loadEvaluation } from './supabase.js';
@@ -89,6 +91,25 @@ async function send(env, token, user, id) {
   }
 }
 
+// A session summary → a draft workout. The AI rewrites the words as simple lines; if that fails or
+// finds nothing, the words are read directly. Nothing is saved here: the trainer checks it first.
+async function readWorkoutDraft(env, token, body) {
+  const text = String(body.text || '').trim();
+  if (!text) throw new FriendlyError('Say or type what the client did first.');
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(body.today || '') ? body.today : new Date().toISOString().slice(0, 10);
+  const [clients, exercises] = await Promise.all([
+    sb(env, token, 'clients?select=id,name&archived=eq.false'),
+    sb(env, token, 'exercises?select=id,name,kind,aliases,active&active=eq.true'),
+  ]);
+  const lines = await readWorkout(env, text, exercises.map(e => e.name));
+  let parsed = lines ? parseLines(lines) : null;
+  let source = 'ai';
+  if (!parsed || !parsed.entries.length) { parsed = roughParse(text, exercises, clients); source = 'built-in'; }
+  else if (!parsed.clientSaid || parsed.clientSaid === '?') parsed.clientSaid = roughParse(text, exercises, clients).clientSaid;
+  const draft = buildDraft(parsed, { clients, exercises, today, staffId: body.staff_id || '' });
+  return json({ draft: { ...draft, said: text }, source });
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -104,6 +125,7 @@ export default {
 
       if (req.method === 'POST' && url.pathname === '/api/generate') return await generate(env, token, (await readBody(req)).id);
       if (req.method === 'POST' && url.pathname === '/api/send') return await send(env, token, user, (await readBody(req)).id);
+      if (req.method === 'POST' && url.pathname === '/api/read-workout') return await readWorkoutDraft(env, token, await readBody(req));
       if (req.method === 'GET' && url.pathname === '/api/pdf') {
         const { data, pdf } = await buildPdf(env, token, url.searchParams.get('id'));
         return new Response(pdf, {

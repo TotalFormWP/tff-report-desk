@@ -4,6 +4,7 @@
 
 import { firstName } from '../public/js/report.js';
 import { fallbackReport } from '../public/js/fallback.js';
+import { LINE_FORMAT } from '../public/js/workouts.js';
 export { numberWarnings } from '../public/js/checks.js';
 
 const DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
@@ -165,3 +166,36 @@ export async function writeReport(env, data) {
   }
 }
 
+
+// ── Workout log: the trainer's words → simple lines that public/js/workouts.js reads ──────────
+const WORKOUT_SYSTEM = `You turn a personal trainer's spoken or typed summary of a training session into simple lines.
+Write ONLY these lines, nothing else:
+LINE_FORMAT
+
+Rules:
+- One exercise line per exercise, in the order said. Use the exercise words the trainer used; if it clearly matches a name in the
+  exercise list, write that name instead.
+- Never invent numbers. Anything not said is ?. Write - for time or distance that doesn't apply.
+- "3 sets of 10" means sets 3, reps 10. "3x10" means the same. "20 steps" or "10 each side" are reps.
+- Weight is in pounds: convert kilograms (1 kg = 2.2 lb). "bodyweight", "no weight" or a body-weight exercise said without a weight means bodyweight.
+- If weights or reps differ by set, list them in order separated by commas.
+- Holds and timed work go in time (seconds). Carries, sled pushes and runs go in distance (yards; convert meters).`;
+
+export async function readWorkout(env, text, exerciseNames) {
+  if (!env.AI) return null;
+  try {
+    const raw = await env.AI.run(env.AI_MODEL || DEFAULT_MODEL, {
+      messages: [
+        { role: 'system', content: WORKOUT_SYSTEM.replace('LINE_FORMAT', LINE_FORMAT) + `\n\nExercise list: ${exerciseNames.join('; ')}` },
+        { role: 'user', content: 'Session summary:\n' + String(text).slice(0, 3000) },
+      ],
+      max_tokens: 900,
+      temperature: 0.1,
+    });
+    const out = raw && raw.response !== undefined ? raw.response : raw;
+    return typeof out === 'string' ? out : JSON.stringify(out);
+  } catch (e) {
+    console.log('Workout reading failed:', e && e.message);
+    return null;
+  }
+}

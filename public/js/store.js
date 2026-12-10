@@ -5,12 +5,15 @@
 import { assembleReportData, buildReportHTML } from './report.js';
 import { fallbackReport } from './fallback.js';
 import { numberWarnings } from './checks.js';
+import { roughParse, buildDraft } from './workouts.js';
 
 const must = ({ data, error }) => { if (error) throw new Error(friendlyDbError(error.message)); return data; };
 
 function friendlyDbError(msg) {
   if (/vals_complete/.test(msg)) return 'A result has a blank value. Fill in every box (both sides for right/left tests) or skip the test.';
   if (/one_result_per_test/.test(msg)) return 'That test is already recorded on this evaluation.';
+  if (/exercises_name_unique/.test(msg)) return 'That exercise is already on the list.';
+  if (/set_has_a_number/.test(msg)) return 'Every set needs reps, a time or a distance.';
   if (/JWT|expired/i.test(msg)) return 'Your sign-in expired. Please sign in again.';
   return msg || 'Database error';
 }
@@ -62,6 +65,28 @@ export function liveStore(sb, getSession) {
     },
     async saveReport(id, report) { must(await sb.from('evaluations').update({ report, status: 'review' }).eq('id', id)); },
     async deleteEvaluation(id) { must(await sb.from('evaluations').delete().eq('id', id)); },
+    // Training hub
+    async exercises() { return must(await sb.from('exercises').select('*').order('name')); },
+    async saveExercise(e) {
+      const row = { name: e.name, kind: e.kind, aliases: e.aliases || [], active: e.active !== false };
+      if (e.id) return must(await sb.from('exercises').update(row).eq('id', e.id).select().single());
+      return must(await sb.from('exercises').insert(row).select().single());
+    },
+    async workoutIndex() { return must(await sb.from('workouts').select('id,client_id,staff_id,workout_date').order('workout_date', { ascending: false }).limit(5000)); },
+    async clientWorkouts(clientId) {
+      return must(await sb.from('workouts').select('*,sets:workout_sets(*)').eq('client_id', clientId).order('workout_date', { ascending: false }));
+    },
+    async workout(id) { return must(await sb.from('workouts').select('*,sets:workout_sets(*)').eq('id', id).single()); },
+    async saveWorkout(w, sets) {
+      const row = { client_id: w.client_id, staff_id: w.staff_id, workout_date: w.workout_date, notes: w.notes || '', said: w.said || '' };
+      const saved = w.id ? must(await sb.from('workouts').update(row).eq('id', w.id).select().single())
+        : must(await sb.from('workouts').insert(row).select().single());
+      must(await sb.from('workout_sets').delete().eq('workout_id', saved.id));
+      if (sets.length) must(await sb.from('workout_sets').insert(sets.map(x => ({ ...x, workout_id: saved.id }))));
+      return saved;
+    },
+    async deleteWorkout(id) { must(await sb.from('workouts').delete().eq('id', id)); },
+    readWorkout: (text, staff_id, today) => api('/api/read-workout', { method: 'POST', body: { text, staff_id, today } }),
     generate: id => api('/api/generate', { method: 'POST', body: { id } }),
     send: id => api('/api/send', { method: 'POST', body: { id } }),
     pdf: id => api(`/api/pdf?id=${id}`),
@@ -70,7 +95,8 @@ export function liveStore(sb, getSession) {
 
 // ── Demo: same behaviour, held in memory ─────────────────────────────────────
 export function demoStore() {
-  const S = { staff: [], clients: [], evaluations: [], results: [] };
+  const S = { staff: [], clients: [], evaluations: [], results: [], exercises: [], workouts: [], sets: [] };
+  let setSeq = 1;
   const id = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
   const today = new Date().toISOString().slice(0, 10);
   const withResults = e => ({ ...e, results: S.results.filter(r => r.evaluation_id === e.id) });
@@ -110,6 +136,28 @@ export function demoStore() {
     },
     async saveReport(eid, report) { Object.assign(S.evaluations.find(x => x.id === eid), { report, status: 'review' }); },
     async deleteEvaluation(eid) { S.evaluations = S.evaluations.filter(x => x.id !== eid); S.results = S.results.filter(r => r.evaluation_id !== eid); },
+    async exercises() { return [...S.exercises].sort((a, b) => a.name.localeCompare(b.name)); },
+    async saveExercise(e) {
+      if (S.exercises.some(x => x.id !== e.id && x.name.toLowerCase() === e.name.toLowerCase())) throw new Error('That exercise is already on the list.');
+      if (e.id) { Object.assign(S.exercises.find(x => x.id === e.id), e); return S.exercises.find(x => x.id === e.id); }
+      const row = { active: true, aliases: [], ...e, id: id() }; S.exercises.push(row); return row;
+    },
+    async workoutIndex() { return S.workouts.map(w => ({ id: w.id, client_id: w.client_id, staff_id: w.staff_id, workout_date: w.workout_date })).sort((a, b) => b.workout_date.localeCompare(a.workout_date)); },
+    async clientWorkouts(cid) { return S.workouts.filter(w => w.client_id === cid).map(w => ({ ...w, sets: S.sets.filter(x => x.workout_id === w.id) })).sort((a, b) => b.workout_date.localeCompare(a.workout_date)); },
+    async workout(wid) { const w = S.workouts.find(x => x.id === wid); return { ...w, sets: S.sets.filter(x => x.workout_id === wid) }; },
+    async saveWorkout(w, sets) {
+      let row = w.id && S.workouts.find(x => x.id === w.id);
+      const data = { client_id: w.client_id, staff_id: w.staff_id, workout_date: w.workout_date, notes: w.notes || '', said: w.said || '' };
+      if (row) Object.assign(row, data); else { row = { ...data, id: id() }; S.workouts.push(row); }
+      S.sets = S.sets.filter(x => x.workout_id !== row.id).concat(sets.map(x => ({ ...x, id: setSeq++, workout_id: row.id })));
+      return row;
+    },
+    async deleteWorkout(wid) { S.workouts = S.workouts.filter(x => x.id !== wid); S.sets = S.sets.filter(x => x.workout_id !== wid); },
+    async readWorkout(text, staff_id, today) {
+      const clients = S.clients.filter(c => !c.archived);
+      const draft = buildDraft(roughParse(text, S.exercises, clients), { clients, exercises: S.exercises, today, staffId: staff_id });
+      return { draft: { ...draft, said: text }, source: 'built-in', notice: 'Demo mode reads the words with the built-in reader. On the live site the free AI reads them.' };
+    },
     async generate(eid) {
       const data = assembleReportData(load(eid));
       const report = fallbackReport(data);

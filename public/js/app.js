@@ -7,6 +7,8 @@ import {
 import { assembleReportData, buildReportHTML, esc, longDate, reportFileName } from './report.js';
 import { numberWarnings } from './checks.js';
 import { liveStore, demoStore } from './store.js';
+import { workoutProblems, entrySummary, norm } from './workouts.js';
+import { EXERCISE_LIST } from './exercise-list.js';
 
 const app = document.getElementById('app');
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -15,10 +17,7 @@ const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 const STATUS = { draft: 'Draft', review: 'Ready to review', sent: 'Sent', failed: 'Send failed' };
 const SPORT_OPTS = Object.entries(SPORTS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
 const DEMO = new URLSearchParams(location.search).has('demo');
-const EXERCISES = ['Back squat', 'Front squat', 'Goblet squat', 'Trap bar deadlift', 'Romanian deadlift', 'Conventional deadlift', 'Hip thrust',
-  'Bulgarian split squat', 'Walking lunge', 'Step-up', 'Leg press', 'Bench press', 'Dumbbell bench press', 'Incline dumbbell press',
-  'Overhead press', 'Landmine press', 'Push-up', 'Pull-up', 'Chin-up', 'Lat pulldown', 'Seated cable row', 'Dumbbell row', 'Inverted row',
-  'Farmer carry', 'Suitcase carry', 'Kettlebell swing', 'Med ball slam', 'Pallof press', 'Nordic curl', 'GHD back extension', 'Calf raise', 'Face pull'];
+const EXERCISES = EXERCISE_LIST.map(e => e.name);
 
 let store = null, sb = null, session = null, staffList = null;
 const LAST_STAFF = 'tff-last-staff';
@@ -26,7 +25,7 @@ const staffById = id => (staffList || []).find(s => s.id === id) || {};
 
 // ── Shell ────────────────────────────────────────────────────────────────────
 function shell(active, inner) {
-  const nav = [['#/', 'Evaluations'], ['#/clients', 'Clients'], ['#/standards', 'Standards'], ['#/staff', 'Staff']]
+  const nav = [['#/', 'Dashboard'], ['#/clients', 'Clients'], ['#/evals', 'Evaluations'], ['#/exercises', 'Exercises'], ['#/standards', 'Standards'], ['#/staff', 'Staff']]
     .map(([href, text]) => `<a href="${href}"${active === href ? ' aria-current="page"' : ''}>${text}</a>`).join('');
   app.innerHTML = `
     ${store.demo ? '<div class="demo-bar">Demo mode · nothing is saved or emailed · <a href="./" style="color:#fff">leave demo</a></div>' : ''}
@@ -65,7 +64,12 @@ async function route() {
   const m = h.match(/^#\/(\w+)(?:\/([\w-]+))?(?:\/([\w-]+))?/) || [];
   try {
     if (!staffList.some(s => s.active) && m[1] !== 'staff') return viewStaff(true);
-    if (h === '#/' || h === '#') return await viewList();
+    if (h === '#/' || h === '#') return await viewDashboard();
+    if (m[1] === 'evals') return await viewList();
+    if (m[1] === 'log') return await viewWorkout({ fromDraft: true });
+    if (m[1] === 'workout' && m[2] === 'new') return await viewWorkout({ clientId: m[3] });
+    if (m[1] === 'workout') return await viewWorkout({ id: m[2] });
+    if (m[1] === 'exercises') return await viewExercises();
     if (m[1] === 'clients') return await viewClients();
     if (m[1] === 'client') return await viewClient(m[2] === 'new' ? null : m[2]);
     if (m[1] === 'eval' && m[2] === 'new') return await viewEval({ clientId: m[3] });
@@ -155,7 +159,7 @@ function viewStandards() {
 // ── Evaluations list ─────────────────────────────────────────────────────────
 async function viewList() {
   const evs = await store.evaluations();
-  shell('#/', `<div class="actions" style="justify-content:space-between"><h1>Evaluations</h1><a class="btn primary" href="#/clients">New evaluation</a></div>
+  shell('#/evals', `<div class="actions" style="justify-content:space-between"><h1>Evaluations</h1><a class="btn primary" href="#/clients">New evaluation</a></div>
     <p class="sub">Pick a client to start a baseline or re-test. Reports stay here with their status.</p>
     ${evs.length ? `<ul class="list">${evs.map(e => `<li>
       <div><div class="who">${esc(e.client?.name || '—')}</div><div class="meta">${esc(e.eval_type)} · ${esc(longDate(e.eval_date))}${staffById(e.staff_id).full_name ? ` · ${esc(staffById(e.staff_id).full_name)}` : ''}</div></div>
@@ -173,16 +177,17 @@ async function viewClients() {
     <p class="sub">Open a client to start their baseline or re-test. Their history follows them to any device.</p>
     <div class="field" style="max-width:420px;margin-bottom:12px"><label for="q">Search</label><input id="q" type="search" placeholder="Name"></div>
     <ul class="list" id="cl">${cs.map(c => `<li data-n="${esc(c.name.toLowerCase())}">
-      <div><div class="who">${esc(c.name)}</div><div class="meta">${esc(SPORTS[c.sport]?.label || 'General fitness')} · Age ${ageOn(c.dob, todayISO())}</div></div>
+      <div><div class="who">${esc(c.name)}</div><div class="meta">${esc(SPORTS[c.sport]?.label || 'General fitness')} · Age ${ageOn(c.dob, todayISO())}${c.trainer_id ? ` · ${esc(staffById(c.trainer_id).full_name || '')}` : ' · No main trainer'}</div></div>
       <div></div><div></div>
-      <div class="actions"><a class="btn small" href="#/client/${c.id}">Open</a><a class="btn small primary" href="#/eval/new/${c.id}">Evaluate</a></div></li>`).join('')}</ul>
+      <div class="actions"><a class="btn small" href="#/client/${c.id}">Open</a><a class="btn small" href="#/workout/new/${c.id}">Log workout</a><a class="btn small primary" href="#/eval/new/${c.id}">Evaluate</a></div></li>`).join('')}</ul>
     ${cs.length ? '' : '<div class="empty card">No clients yet.</div>'}`);
   $('#q').oninput = () => { const q = $('#q').value.toLowerCase(); $$('#cl li').forEach(li => { li.hidden = !li.dataset.n.includes(q); }); };
 }
 
 async function viewClient(id) {
-  const c = id ? await store.client(id) : { name: '', dob: '', sex: '', sport: 'general', position: '' };
-  const history = id ? await store.clientEvaluations(id) : [];
+  const c = id ? await store.client(id) : { name: '', dob: '', sex: '', sport: 'general', position: '', trainer_id: (me() || {}).id || null };
+  const [history, workouts, exercises] = id ? await Promise.all([store.clientEvaluations(id), store.clientWorkouts(id), store.exercises()]) : [[], [], []];
+  const exName = Object.fromEntries(exercises.map(e => [e.id, e.name]));
   shell('#/clients', `<h1>${id ? esc(c.name) : 'New client'}</h1>
     <form id="f" class="card stack" style="max-width:760px" novalidate>
       <div class="grid2">
@@ -197,10 +202,16 @@ async function viewClient(id) {
         <div class="field"><label for="sp">Sport</label><select id="sp">${SPORT_OPTS}</select></div>
         <div class="field"><label for="po">Position (optional)</label><input id="po" value="${esc(c.position || '')}"></div>
       </div>
-      <div class="actions"><button class="btn primary" type="submit">Save client</button>${id ? `<a class="btn" href="#/eval/new/${id}">Start evaluation</a>` : ''}</div>
+      <div class="grid2"><div class="field"><label for="tr">Main trainer</label><select id="tr"><option value="">None yet</option>${staffList.filter(s => s.active || s.id === c.trainer_id).map(s => `<option value="${s.id}"${s.id === c.trainer_id ? ' selected' : ''}>${esc(s.full_name)}</option>`).join('')}</select>
+        <span class="hint">They’ll see this client on their dashboard.</span></div></div>
+      <div class="actions"><button class="btn primary" type="submit">Save client</button>${id ? `<a class="btn" href="#/workout/new/${id}">Log workout</a><a class="btn" href="#/eval/new/${id}">Start evaluation</a>` : ''}</div>
       <div id="out" aria-live="polite"></div>
     </form>
-    ${id ? `<h2 style="margin-top:32px">History</h2>${history.length ? `<ul class="list">${history.slice().reverse().map(e => `<li>
+    ${id ? `<h2 style="margin-top:32px">Workouts (${workouts.length})</h2>${workouts.length ? `<ul class="list">${workouts.slice(0, 30).map(w => {
+      const ents = entriesFromSets(w.sets);
+      return `<li><div><div class="who">${esc(longDate(w.workout_date))}</div><div class="meta">${esc(staffById(w.staff_id).full_name || '')} · ${esc(ents.slice(0, 3).map(en => entrySummary(exName[en.exercise_id] || 'Exercise', en.sets)).join(' · '))}${ents.length > 3 ? ` · +${ents.length - 3} more` : ''}</div></div><div></div><div></div>
+        <div class="actions"><a class="btn small" href="#/workout/${w.id}">Open</a></div></li>`; }).join('')}</ul>` : '<p class="hint">No workouts logged yet.</p>'}` : ''}
+    ${id ? `<h2 style="margin-top:32px">Evaluations</h2>${history.length ? `<ul class="list">${history.slice().reverse().map(e => `<li>
       <div><div class="who">${esc(e.eval_type)}</div><div class="meta">${esc(longDate(e.eval_date))} · ${e.results.length} tests</div></div>
       <div><span class="chip ${e.status}">${STATUS[e.status]}</span></div><div></div>
       <div class="actions"><a class="btn small" href="#/${e.status === 'draft' ? 'eval' : 'review'}/${e.id}">Open</a></div></li>`).join('')}</ul>` : '<p class="hint">No evaluations yet.</p>'}` : ''}`);
@@ -208,7 +219,7 @@ async function viewClient(id) {
   $('#f').onsubmit = async ev => {
     ev.preventDefault();
     const row = { ...(id ? { id } : {}), name: $('#nm').value.trim(), dob: $('#dob').value, sex: $('#sex').value, pronouns: pronounsFor($('#sex').value),
-      sport: $('#sp').value, position: $('#po').value.trim() };
+      sport: $('#sp').value, position: $('#po').value.trim(), trainer_id: $('#tr').value || null };
     const missing = [!row.name && 'name', !row.dob && 'date of birth', !row.sex && 'sex'].filter(Boolean);
     if (missing.length) { $('#out').innerHTML = errBox(`Add the client’s ${missing.join(', ')}.`); return; }
     if (row.dob > todayISO()) { $('#out').innerHTML = errBox('The date of birth is in the future.'); return; }
@@ -767,12 +778,254 @@ async function viewReview(id) {
   if (!report && /\?write/.test(location.hash)) write();
 }
 
+// ── Training hub: dashboard, workout log, exercises ──────────────────────────
+const KIND_LABEL = { weight: 'Weighted', bodyweight: 'Bodyweight', time: 'Timed', distance: 'Distance' };
+const WDRAFT = 'tff-workout-draft';
+const readWDraft = () => { try { return JSON.parse(localStorage.getItem(WDRAFT) || 'null'); } catch { return null; } };
+const saveWDraft = w => { try { localStorage.setItem(WDRAFT, JSON.stringify(w)); } catch {} };
+const clearWDraft = () => { try { localStorage.removeItem(WDRAFT); } catch {} };
+let pendingDraft = null, pendingNotice = '';
+const me = () => { const s = staffById(lastStaff()); return s.id && s.active !== false ? s : null; };
+const firstOf = n => String(n || '').split(' ')[0];
+const monthKey = d => String(d).slice(0, 7);
+const shortDate = d => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+function whoPicker(current) {
+  const active = staffList.filter(s => s.active);
+  return `<div class="field whoami"><label for="me">You are</label><select id="me"><option value="">Choose your name…</option>${active.map(s => `<option value="${s.id}"${current && s.id === current.id ? ' selected' : ''}>${esc(s.full_name)}</option>`).join('')}</select></div>`;
+}
+function wireWho(after) { const s = $('#me'); if (s) s.onchange = () => { rememberStaff(s.value); after(); }; }
+
+async function viewDashboard() {
+  const t = me();
+  const [clients, idx, evs] = await Promise.all([store.clients(), store.workoutIndex(), store.evaluations()]);
+  const mine = t ? clients.filter(c => c.trainer_id === t.id) : [];
+  const unassigned = clients.filter(c => !c.trainer_id).length;
+  const thisMonth = monthKey(todayISO());
+  const byClient = {};
+  idx.forEach(w => { (byClient[w.client_id] = byClient[w.client_id] || []).push(w); });
+  const lastEval = {};
+  evs.forEach(e => { const cid = e.client && e.client.id; if (cid && (!lastEval[cid] || e.eval_date > lastEval[cid].eval_date)) lastEval[cid] = e; });
+  const mySessions = t ? idx.filter(w => w.staff_id === t.id) : [];
+  const nameOf = id => (clients.find(c => c.id === id) || {}).name || 'Client';
+  const row = c => {
+    const ws = byClient[c.id] || [];
+    const month = ws.filter(w => monthKey(w.workout_date) === thisMonth).length;
+    const le = lastEval[c.id];
+    const meta = [ws.length ? `Last session ${shortDate(ws[0].workout_date)}` : 'No sessions logged', `${month} this month`, le ? `${le.eval_type} ${shortDate(le.eval_date)}` : 'No evaluation yet'].join(' · ');
+    return `<li data-n="${esc(c.name.toLowerCase())}"><div><div class="who">${esc(c.name)}</div><div class="meta">${esc(meta)}</div></div><div></div><div></div>
+      <div class="actions"><a class="btn small primary" href="#/workout/new/${c.id}">Log workout</a><a class="btn small" href="#/client/${c.id}">Open</a></div></li>`;
+  };
+  shell('#/', `<div class="dash-head"><h1>${t ? `${esc(firstOf(t.full_name))}’s dashboard` : 'Dashboard'}</h1>${whoPicker(t)}</div>
+    ${t ? '' : '<p class="sub">Pick your name once on this device. Your clients and the sessions you log show up here.</p>'}
+    <section class="card stack" aria-labelledby="h-say"><h2 id="h-say">Log a session</h2>
+      <div class="field"><label for="say">Say or type what you did</label>
+        <textarea id="say" rows="4" placeholder="e.g. Session with Wendy today. Cable rows, 3 sets of 12 at 20 lb. Walking lunges, 3 sets of 20 steps, bodyweight."></textarea>
+        <span class="hint">On a phone, tap the microphone on the keyboard and just talk. You check everything before it saves.</span></div>
+      <div class="actions"><button class="btn primary" type="button" id="read">Read it</button><a class="btn" href="#/log">Enter by hand</a></div>
+      <div id="out" aria-live="polite"></div>
+    </section>
+    ${t ? `<div class="actions" style="justify-content:space-between;margin-top:28px"><h2>My clients (${mine.length})</h2>${mine.length > 6 ? '<div class="field" style="min-width:220px"><label for="q">Search</label><input id="q" type="search"></div>' : ''}</div>
+      ${mine.length ? `<ul class="list" id="cl">${mine.map(row).join('')}</ul>` : '<div class="empty card">No clients are assigned to you yet. Open a client and pick you as their main trainer.</div>'}
+      ${unassigned ? `<p class="hint" style="margin-top:12px">${unassigned} client${unassigned === 1 ? ' has' : 's have'} no main trainer yet. <a href="#/clients">See clients</a></p>` : ''}
+      <h2 style="margin-top:28px">Your recent sessions</h2>
+      ${mySessions.length ? `<ul class="list">${mySessions.slice(0, 8).map(w => `<li><div><div class="who">${esc(nameOf(w.client_id))}</div><div class="meta">${esc(longDate(w.workout_date))}</div></div><div></div><div></div><div class="actions"><a class="btn small" href="#/workout/${w.id}">Open</a></div></li>`).join('')}</ul>` : '<p class="hint">Sessions you log will show here.</p>'}` : ''}`);
+  wireWho(viewDashboard);
+  const q = $('#q'); if (q) q.oninput = () => { const v = q.value.toLowerCase(); $$('#cl li').forEach(li => { li.hidden = !li.dataset.n.includes(v); }); };
+  $('#read').onclick = async () => {
+    const text = $('#say').value.trim();
+    if (!text) { $('#out').innerHTML = errBox('Say or type what the client did first.'); return; }
+    const b = $('#read'); b.disabled = true; b.textContent = 'Reading…';
+    try {
+      const r = await store.readWorkout(text, t ? t.id : '', todayISO());
+      pendingDraft = r.draft; pendingNotice = r.notice || (r.source === 'built-in' ? 'The AI reader wasn’t available, so the built-in reader filled this in. Check it carefully.' : '');
+      location.hash = '#/log';
+    } catch (e) { $('#out').innerHTML = errBox(e); b.disabled = false; b.textContent = 'Read it'; }
+  };
+}
+
+function entriesFromSets(sets) {
+  const by = new Map();
+  [...sets].sort((a, b) => a.sort - b.sort || a.set_no - b.set_no).forEach(s => {
+    if (!by.has(s.sort)) by.set(s.sort, { said: '', exercise_id: s.exercise_id, sets: [] });
+    by.get(s.sort).sets.push({ reps: s.reps, weight_lb: s.weight_lb == null ? null : Number(s.weight_lb), seconds: s.seconds, distance_yd: s.distance_yd == null ? null : Number(s.distance_yd) });
+  });
+  return [...by.values()];
+}
+
+async function viewWorkout({ id, clientId, fromDraft }) {
+  const [clients, exercises] = await Promise.all([store.clients(), store.exercises()]);
+  const t = me();
+  let W, notice = '';
+  if (id) {
+    const w = await store.workout(id);
+    W = { id: w.id, client_id: w.client_id, staff_id: w.staff_id, workout_date: w.workout_date, notes: w.notes || '', said: w.said || '', entries: entriesFromSets(w.sets) };
+  } else if (fromDraft && (pendingDraft || readWDraft())) {
+    W = pendingDraft || readWDraft(); notice = pendingNotice; pendingDraft = null; pendingNotice = '';
+    W.notes = W.notes || '';
+  } else {
+    W = { client_id: clientId || '', staff_id: t ? t.id : '', workout_date: todayISO(), notes: '', said: '', entries: [] };
+  }
+  if (!W.staff_id && t) W.staff_id = t.id;
+  const exById = Object.fromEntries(exercises.map(e => [e.id, e]));
+  const kindOf = en => (exById[en.exercise_id] || {}).kind || 'weight';
+  const keep = () => { if (!W.id) saveWDraft(W); };
+
+  const numIn = v => (v == null || v === '' ? '' : String(v));
+  const wIn = (s, kind) => (s.weight_lb === undefined ? '' : s.weight_lb === null ? (kind === 'weight' ? 'BW' : '') : String(s.weight_lb));
+  const secsIn = v => (v == null ? '' : v >= 60 && v % 1 === 0 ? `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}` : String(v));
+
+  function entryCard(en, i) {
+    const ex = exById[en.exercise_id];
+    const kind = kindOf(en);
+    const showReps = kind !== 'time' && kind !== 'distance' || en.sets.some(s => s.reps != null);
+    const showTime = kind === 'time' || en.sets.some(s => s.seconds != null);
+    const showDist = kind === 'distance' || en.sets.some(s => s.distance_yd != null);
+    const opts = exercises.filter(e => e.active !== false || e.id === en.exercise_id).map(e => `<option value="${e.id}"${e.id === en.exercise_id ? ' selected' : ''}>${esc(e.name)}</option>`).join('');
+    const head = `<div class="trow-head"><span class="trow-num">${String(i + 1).padStart(2, '0')}</span>
+      <div class="field" style="flex:1"><label for="ex${i}">Exercise${en.said ? ` <span class="hint">· heard “${esc(en.said)}”</span>` : ''}</label>
+        <select id="ex${i}" data-ex="${i}"${ex ? '' : ' aria-invalid="true"'}><option value="">Choose…</option>${opts}<option value="__new">+ Add a new exercise…</option></select></div>
+      <button class="btn small" type="button" data-delex="${i}" aria-label="Remove ${esc(ex ? ex.name : 'this exercise')}">Remove</button></div>`;
+    const newForm = en._new ? `<div class="newex"><div class="field"><label for="nn${i}">New exercise name</label><input id="nn${i}" value="${esc(en._newName ?? en.said ?? '')}"></div>
+      <div class="field"><label for="nk${i}">Type</label><select id="nk${i}">${Object.entries(KIND_LABEL).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
+      <button class="btn small primary" type="button" data-addex="${i}">Add to the list</button></div>` : '';
+    const cols = [showReps && 'Reps', showTime && 'Time (s)', showDist && 'Distance (yd)', 'Weight (lb)'].filter(Boolean);
+    const rows = en.sets.map((s, k) => `<tr><th scope="row">${k + 1}</th>
+      ${showReps ? `<td><input aria-label="Set ${k + 1} reps" inputmode="numeric" data-s="${i}:${k}:reps" value="${esc(numIn(s.reps))}"${[s.reps, s.seconds, s.distance_yd].every(v => v == null) ? ' aria-invalid="true"' : ''}></td>` : ''}
+      ${showTime ? `<td><input aria-label="Set ${k + 1} time" data-s="${i}:${k}:seconds" placeholder="45 or 1:30" value="${esc(secsIn(s.seconds))}"></td>` : ''}
+      ${showDist ? `<td><input aria-label="Set ${k + 1} distance" inputmode="decimal" data-s="${i}:${k}:distance_yd" value="${esc(numIn(s.distance_yd))}"></td>` : ''}
+      <td><input aria-label="Set ${k + 1} weight" data-s="${i}:${k}:weight_lb" placeholder="${kind === 'weight' ? 'lb or BW' : 'BW'}" value="${esc(wIn(s, kind))}"${kind === 'weight' && s.weight_lb === undefined ? ' aria-invalid="true"' : ''}></td>
+      <td><button class="btn link" type="button" data-delset="${i}:${k}" aria-label="Remove set ${k + 1}">✕</button></td></tr>`).join('');
+    return `<div class="trow">${head}${newForm}
+      <table class="sets"><thead><tr><th>Set</th>${cols.map(c => `<th>${c}</th>`).join('')}<th></th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="actions"><button class="btn small" type="button" data-addset="${i}">+ Add set</button></div></div>`;
+  }
+
+  const render = () => {
+    const opts = W.client_options && W.client_options.length ? W.client_options : [];
+    const sortedClients = [...clients].sort((a, b) => (opts.includes(b.id) - opts.includes(a.id)) || ((b.trainer_id === W.staff_id) - (a.trainer_id === W.staff_id)) || a.name.localeCompare(b.name));
+    const problems = workoutProblems(W, exercises);
+    shell('#/', `<h1>${W.id ? 'Workout' : W.said ? 'Check the session' : 'Log a workout'}</h1>
+      ${notice ? `<div class="msg warn">${esc(notice)}</div>` : ''}
+      ${W.said ? `<details class="proto"><summary>What you said</summary><p>${esc(W.said)}</p></details>` : ''}
+      <section class="card stack"><div class="grid3">
+        <div class="field"><label for="wc">Client</label><select id="wc"${W.client_id ? '' : ' aria-invalid="true"'}><option value="">Choose…</option>${sortedClients.map(c => `<option value="${c.id}"${c.id === W.client_id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+          ${!W.client_id && W.client_said ? `<span class="hint">Heard “${esc(W.client_said)}”${opts.length > 1 ? ` · ${opts.length} clients match` : ' · no client by that name'}</span>` : ''}</div>
+        <div class="field"><label for="wd">Date</label><input id="wd" type="date" value="${esc(W.workout_date || '')}" max="${todayISO()}"></div>
+        <div class="field"><label for="ws">Trained by</label><select id="ws"><option value="">Choose…</option>${staffList.filter(s => s.active || s.id === W.staff_id).map(s => `<option value="${s.id}"${s.id === W.staff_id ? ' selected' : ''}>${esc(s.full_name)}</option>`).join('')}</select></div>
+      </div>
+      ${!W.id && W.client_id && !W.entries.length ? '<div class="actions"><button class="btn" type="button" id="repeat">Repeat last workout</button></div>' : ''}</section>
+      <section id="entries">${W.entries.map(entryCard).join('')}</section>
+      <div class="actions"><button class="btn" type="button" id="addex">+ Add exercise</button></div>
+      <section class="card stack" style="margin-top:20px"><div class="field"><label for="wn">Notes (optional)</label><textarea id="wn" rows="2">${esc(W.notes || '')}</textarea></div></section>
+      <div class="sticky-actions"><div id="out" aria-live="polite">${problems.length ? `<div class="msg warn">Before saving:<ul>${problems.slice(0, 6).map(p => `<li>${esc(p)}</li>`).join('')}</ul>${problems.length > 6 ? `<span class="hint">and ${problems.length - 6} more</span>` : ''}</div>` : '<div class="msg ok">Ready to save.</div>'}</div>
+        <div class="actions"><button class="btn primary" type="button" id="wsave"${problems.length ? ' disabled' : ''}>Save workout</button>
+        ${W.id ? '<button class="btn link" type="button" id="wdel">Delete workout</button>' : '<button class="btn link" type="button" id="wdiscard">Discard</button>'}</div></div>`);
+    wire();
+  };
+  const rerender = () => { keep(); render(); };
+
+  function parseCell(field, raw, kind) {
+    const v = String(raw).trim();
+    if (field === 'weight_lb') {
+      if (!v) return kind === 'weight' ? undefined : null;
+      if (/^bw$|^body/i.test(v)) return null;
+      const n = Number(v.replace(/lbs?$/i, '').trim()); return Number.isFinite(n) && n >= 0 ? n : undefined;
+    }
+    if (!v) return null;
+    if (field === 'seconds') { const m = v.match(/^(\d+):(\d{1,2})$/); if (m) return Number(m[1]) * 60 + Number(m[2]); }
+    const n = Number(v); return Number.isFinite(n) && n >= 0 ? (field === 'distance_yd' ? n : Math.round(n)) : null;
+  }
+
+  function wire() {
+    $('#wc').onchange = () => { W.client_id = $('#wc').value; rerender(); };
+    $('#wd').onchange = () => { W.workout_date = $('#wd').value; rerender(); };
+    $('#ws').onchange = () => { W.staff_id = $('#ws').value; rerender(); };
+    $('#wn').oninput = () => { W.notes = $('#wn').value; keep(); };
+    const rep = $('#repeat'); if (rep) rep.onclick = async () => {
+      const past = await store.clientWorkouts(W.client_id);
+      if (!past.length) { $('#out').innerHTML = '<div class="msg warn">No earlier workout for this client yet.</div>'; return; }
+      W.entries = entriesFromSets(past[0].sets); rerender();
+    };
+    $('#addex').onclick = () => { W.entries.push({ said: '', exercise_id: '', sets: [{ reps: null, weight_lb: undefined, seconds: null, distance_yd: null }] }); rerender(); const s = $(`#ex${W.entries.length - 1}`); if (s) s.focus(); };
+    $$('[data-ex]').forEach(s => s.onchange = () => {
+      const en = W.entries[+s.dataset.ex];
+      if (s.value === '__new') { en._new = true; en.exercise_id = ''; }
+      else { en._new = false; en.exercise_id = s.value; const k = kindOf(en); en.sets.forEach(x => { if (k !== 'weight' && x.weight_lb === undefined) x.weight_lb = null; }); }
+      rerender();
+    });
+    $$('[data-addex]').forEach(b => b.onclick = async () => {
+      const i = +b.dataset.addex, en = W.entries[i];
+      const name = $(`#nn${i}`).value.trim(); const kind = $(`#nk${i}`).value;
+      if (!name) return;
+      try {
+        const ex = await store.saveExercise({ name, kind, aliases: en.said && norm(en.said) !== norm(name) ? [en.said.toLowerCase()] : [] });
+        exercises.push(ex); exById[ex.id] = ex; en.exercise_id = ex.id; en._new = false; rerender();
+      } catch (e) { $('#out').innerHTML = errBox(e); }
+    });
+    $$('[data-delex]').forEach(b => b.onclick = () => { W.entries.splice(+b.dataset.delex, 1); rerender(); });
+    $$('[data-addset]').forEach(b => b.onclick = () => { const en = W.entries[+b.dataset.addset]; const last = en.sets[en.sets.length - 1]; en.sets.push(last ? { ...last } : { reps: null, weight_lb: kindOf(en) === 'weight' ? undefined : null, seconds: null, distance_yd: null }); rerender(); });
+    $$('[data-delset]').forEach(b => b.onclick = () => { const [i, k] = b.dataset.delset.split(':').map(Number); W.entries[i].sets.splice(k, 1); rerender(); });
+    $$('[data-s]').forEach(inp => inp.addEventListener('change', () => {
+      const [i, k, field] = inp.dataset.s.split(':'); const en = W.entries[+i];
+      const v = parseCell(field, inp.value, kindOf(en));
+      en.sets[+k][field] = v;
+      // Fill down: the same number goes into the empty boxes below it, the way trainers usually mean it.
+      if (v !== undefined) en.sets.slice(+k + 1).forEach(x => { if (x[field] == null && !(field === 'weight_lb' && x[field] === null)) x[field] = v; });
+      rerender();
+    }));
+    $('#wsave').onclick = async () => {
+      if (workoutProblems(W, exercises).length) return;
+      const sets = W.entries.flatMap((en, i) => en.sets.map((s, k) => ({ exercise_id: en.exercise_id, sort: i, set_no: k + 1,
+        reps: s.reps ?? null, weight_lb: s.weight_lb ?? null, seconds: s.seconds ?? null, distance_yd: s.distance_yd ?? null })));
+      const b = $('#wsave'); b.disabled = true;
+      try {
+        await store.saveWorkout(W, sets);
+        if (W.staff_id) rememberStaff(W.staff_id);
+        clearWDraft(); location.hash = `#/client/${W.client_id}`;
+      } catch (e) { $('#out').innerHTML = errBox(e); b.disabled = false; }
+    };
+    const del = $('#wdel'); if (del) del.onclick = async () => { if (!confirm('Delete this workout? This can’t be undone.')) return; await store.deleteWorkout(W.id); location.hash = `#/client/${W.client_id}`; };
+    const dis = $('#wdiscard'); if (dis) dis.onclick = () => { clearWDraft(); location.hash = '#/'; };
+  }
+  render();
+}
+
+async function viewExercises() {
+  const list = await store.exercises();
+  const groups = Object.keys(KIND_LABEL).map(k => [k, list.filter(e => e.kind === k)]).filter(([, l]) => l.length);
+  shell('#/exercises', `<h1>Exercises</h1>
+    <p class="sub">The shared list every workout uses, so stats add up across trainers. “Also called” teaches the reader other ways people say it.</p>
+    <form id="f" class="card stack" style="max-width:760px"><h2 id="fh">Add an exercise</h2><input type="hidden" id="eid">
+      <div class="grid2"><div class="field"><label for="en">Name</label><input id="en" required></div>
+        <div class="field"><label for="ek">Type</label><select id="ek">${Object.entries(KIND_LABEL).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div></div>
+      <div class="field"><label for="ea">Also called (comma-separated)</label><input id="ea" placeholder="e.g. rows, cable rows"></div>
+      <label class="check"><input type="checkbox" id="eact" checked> On the list (untick to retire it; past workouts keep it)</label>
+      <div class="actions"><button class="btn primary" type="submit">Save</button></div><div id="out"></div></form>
+    ${groups.map(([k, l]) => `<h2 style="margin-top:28px">${KIND_LABEL[k]} (${l.length})</h2><ul class="list">${l.map(e => `<li>
+      <div><div class="who">${esc(e.name)}${e.active === false ? ' <span class="chip draft">Retired</span>' : ''}</div><div class="meta">${e.aliases && e.aliases.length ? `Also: ${esc(e.aliases.join(', '))}` : ''}</div></div><div></div><div></div>
+      <div class="actions"><button class="btn small" type="button" data-edit="${e.id}">Edit</button></div></li>`).join('')}</ul>`).join('')}`);
+  $$('[data-edit]').forEach(b => b.onclick = () => {
+    const e = list.find(x => x.id === b.dataset.edit);
+    $('#eid').value = e.id; $('#en').value = e.name; $('#ek').value = e.kind; $('#ea').value = (e.aliases || []).join(', '); $('#eact').checked = e.active !== false;
+    $('#fh').textContent = 'Edit exercise'; $('#en').focus(); window.scrollTo(0, 0);
+  });
+  $('#f').onsubmit = async ev => {
+    ev.preventDefault();
+    const row = { id: $('#eid').value || undefined, name: $('#en').value.trim(), kind: $('#ek').value, aliases: $('#ea').value.split(',').map(s => s.trim().toLowerCase()).filter(Boolean), active: $('#eact').checked };
+    if (!row.name) { $('#out').innerHTML = errBox('Add a name.'); return; }
+    try { await store.saveExercise(row); viewExercises(); } catch (e) { $('#out').innerHTML = errBox(e); }
+  };
+}
+
 // ── Demo data ────────────────────────────────────────────────────────────────
 async function seedDemo() {
   const eddy = await store.saveStaff({ full_name: 'Eddy Paez', credential: 'NASM-CPT', email: 'eddy@totalformfitness.com', active: true });
+  for (const e of EXERCISE_LIST) await store.saveExercise({ ...e });
   await store.saveStaff({ full_name: 'Jordan Reyes', credential: 'CSCS', email: 'jordan@totalformfitness.com', active: true });
-  const mila = await store.saveClient({ name: 'Mila Kostel', dob: '2012-06-15', sex: 'female', pronouns: 'she/her', sport: 'soccer', position: 'Midfielder' });
-  await store.saveClient({ name: 'Robert Hale', dob: '1954-03-02', sex: 'male', pronouns: 'he/him', sport: 'general', position: '' });
+  const mila = await store.saveClient({ name: 'Mila Kostel', dob: '2012-06-15', sex: 'female', pronouns: 'she/her', sport: 'soccer', position: 'Midfielder', trainer_id: eddy.id });
+  await store.saveClient({ name: 'Robert Hale', dob: '1954-03-02', sex: 'male', pronouns: 'he/him', sport: 'general', position: '', trainer_id: eddy.id });
+  await store.saveClient({ name: 'Wendy Alvarez', dob: '1981-09-14', sex: 'female', pronouns: 'she/her', sport: 'general', position: '', trainer_id: eddy.id });
   const vals = { grip: { r: 58, l: 54 }, broad_jump: { v: 62 }, situps: { v: 21 }, flexed_arm_hang: { v: 9.4 }, pushups_90: null, shuttle_10x5: { v: 21.3 }, shuttle_5105: { r: 5.6, l: 5.8 }, sprint_10_20: { s10: 2.05, s20: 3.62 }, copenhagen: { r: 28, l: 22 } };
   const a = ageOn(mila.dob, '2026-10-30');
   const results = Object.entries(vals).map(([tid, v], i) => {
@@ -785,6 +1038,14 @@ async function seedDemo() {
     addons: ['sprint_10_20', 'copenhagen'], health_flags: [], warmup: '5 min bike, dynamic hips, 2 build-up runs', modifications: '', coach_notes: 'Main goal this season is a quicker first step. Old left ankle sprain from last spring, fully cleared.', next_checkin: 'a re-test after Session 10', skipped: [] }, results);
   await store.generate(ev.id);
   await store.send(ev.id);
+  const ex = Object.fromEntries((await store.exercises()).map(e => [e.name, e.id]));
+  const d = new Date(); d.setDate(d.getDate() - 3);
+  const when = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const sets = [['Goblet squat', 10, 30], ['Goblet squat', 10, 30], ['Goblet squat', 8, 35], ['Dumbbell row', 10, 20], ['Dumbbell row', 10, 20], ['Plank', null, null, 40]]
+    .map(([n, reps, w, secs], k) => ({ exercise_id: ex[n], sort: n === 'Goblet squat' ? 0 : n === 'Dumbbell row' ? 1 : 2, set_no: 1, reps, weight_lb: w, seconds: secs ?? null, distance_yd: null }));
+  ['Goblet squat', 'Dumbbell row', 'Plank'].forEach((n, i) => sets.filter(s => s.sort === i).forEach((s, k) => { s.set_no = k + 1; }));
+  await store.saveWorkout({ client_id: mila.id, staff_id: eddy.id, workout_date: when, notes: '', said: '' }, sets);
+  try { localStorage.setItem(LAST_STAFF, eddy.id); } catch {}
 }
 
 boot();

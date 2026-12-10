@@ -20,6 +20,7 @@ mock.module('@cloudflare/puppeteer', {
 const { default: worker } = await import('../src/worker.js');
 const { writeReport, numberWarnings } = await import('../src/ai.js');
 const { assembleReportData } = await import('../public/js/report.js');
+const { EXERCISE_LIST } = await import('../public/js/exercise-list.js');
 
 // ── A tiny fake Supabase + Resend behind global fetch ────────────────────────
 const db = {};
@@ -50,6 +51,8 @@ globalThis.fetch = async (url, opts = {}) => {
   if (u.pathname === '/rest/v1/staff') return ok([profile]);
   if (u.pathname === '/rest/v1/send_log') { db.log.push(JSON.parse(opts.body)); return new Response(null, { status: 201 }); }
   if (u.pathname === '/rest/v1/keepalive') return ok([{ id: 1 }]);
+  if (u.pathname === '/rest/v1/clients') return ok([{ id: 'c1', name: 'Wendy Alvarez' }, { id: 'c2', name: 'Mila Kostel' }]);
+  if (u.pathname === '/rest/v1/exercises') return ok(EXERCISE_LIST.map((e, i) => ({ ...e, id: `x${i}`, active: true })));
   throw new Error('unexpected fetch ' + url);
 };
 
@@ -226,4 +229,29 @@ test('the AI never receives a rating label, band or percentile', async () => {
   assert.ok(seen.length > 100);
   assert.ok(!/percentile|Excellent|Below average|Above average|Poor|"band"|rated/.test(seen), seen);
   assert.ok(!/"st\d"|score/.test(seen));
+});
+
+test('read-workout: AI lines become a draft to check', async () => {
+  let prompt = '';
+  const ai = { run: async (_m, { messages }) => { prompt = messages[0].content; return { response: 'CLIENT: Wendy\nDATE: today\ncable rows | 3 | ? | 20 | - | -\nwalking lunges | 3 | 20 | bodyweight | - | -' }; } };
+  const r = await call(env(ai), '/api/read-workout', { body: { text: 'Session with Wendy. Cable rows 3 sets at 20, lunges 3x20 steps', today: '2026-12-10', staff_id: 's1' } });
+  const j = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(j));
+  assert.equal(j.source, 'ai');
+  assert.match(prompt, /Seated cable row/);
+  assert.equal(j.draft.client_id, 'c1');
+  assert.equal(j.draft.workout_date, '2026-12-10');
+  assert.equal(j.draft.entries.length, 2);
+  assert.equal(j.draft.entries[0].sets[0].reps, null);
+  assert.equal(j.draft.said.startsWith('Session with Wendy'), true);
+});
+
+test('read-workout: AI down or empty → the built-in reader still gives a draft', async () => {
+  const r = await call(env({ run: async () => { throw new Error('4006 neurons'); } }), '/api/read-workout', { body: { text: 'Mila did goblet squats 3x10 at 35 lb', today: '2026-12-10' } });
+  const j = await r.json();
+  assert.equal(j.source, 'built-in');
+  assert.equal(j.draft.client_id, 'c2');
+  assert.equal(j.draft.entries[0].sets[0].weight_lb, 35);
+  const empty = await call(env(goodAI), '/api/read-workout', { body: { text: '' } });
+  assert.equal(empty.status, 400);
 });

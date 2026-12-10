@@ -1,0 +1,207 @@
+// Turning what a trainer says ("Session with Wendy. Cable rows, 3 sets at 20 lb...") into workout rows.
+// The AI rewrites the words as simple lines (see LINE_FORMAT); everything after that is plain code here,
+// so the matching to clients and exercises is predictable and testable. If the AI is unavailable,
+// roughParse() reads the words directly, less cleverly but well enough for the trainer to fix on the check screen.
+
+export const LINE_FORMAT = `CLIENT: <the client's name as said, or ?>
+DATE: <today | yesterday | a weekday | YYYY-MM-DD>
+<exercise as said> | <sets or ?> | <reps per set, e.g. 10 or 10,8,8, or ?> | <weight in lb per set, e.g. 20 or 95,100,105, or bodyweight, or ?> | <time per set in seconds, or -> | <distance per set in yards, or ->`;
+
+const WORD_NUMS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60 };
+
+export function norm(s) {
+  return String(s || '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
+    .split(' ').map(w => (w.length > 3 && w.endsWith('es') && !w.endsWith('ses') ? w.slice(0, -1) : w))
+    .map(w => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w)).join(' ');
+}
+const words = s => norm(s).split(' ').filter(w => w && !['the', 'a', 'an', 'of', 'with', 'on', 'for', 'and', 'did'].includes(w));
+
+// Best exercise for what was said: exact name or alias, then the closest by shared words. null if nothing is close.
+export function matchExercise(said, exercises) {
+  const n = norm(said);
+  if (!n) return null;
+  const live = exercises.filter(e => e.active !== false);
+  const exact = live.find(e => norm(e.name) === n || (e.aliases || []).some(a => norm(a) === n));
+  if (exact) return exact;
+  const sw = new Set(words(said));
+  let best = null, bestScore = 0;
+  for (const e of live) {
+    for (const label of [e.name, ...(e.aliases || [])]) {
+      const lw = words(label);
+      if (!lw.length) continue;
+      const shared = lw.filter(w => sw.has(w)).length;
+      const score = shared / Math.max(lw.length, sw.size);
+      if (score > bestScore || (score === bestScore && best && label.length < best.label.length)) { bestScore = score; best = { e, label }; }
+    }
+  }
+  return bestScore >= 0.5 ? best.e : null;
+}
+
+// Clients whose name fits what was said: full name, else first name, else a name that starts with it.
+export function matchClients(said, clients) {
+  const n = norm(said);
+  if (!n || n === '?') return [];
+  const full = clients.filter(c => norm(c.name) === n);
+  if (full.length) return full;
+  const first = clients.filter(c => norm(c.name).split(' ')[0] === n.split(' ')[0] && (n.split(' ').length === 1 || norm(c.name).includes(n.split(' ').slice(-1)[0])));
+  if (first.length) return first;
+  return clients.filter(c => norm(c.name).startsWith(n));
+}
+
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export function resolveDate(said, todayIso) {
+  const today = new Date(`${todayIso}T12:00:00`);
+  const s = String(said || '').trim().toLowerCase();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s <= todayIso ? s : todayIso;
+  if (s.includes('yesterday')) { const d = new Date(today); d.setDate(d.getDate() - 1); return iso(d); }
+  const wd = WEEKDAYS.findIndex(w => s.includes(w));
+  if (wd >= 0) { const d = new Date(today); const back = (today.getDay() - wd + 7) % 7; d.setDate(d.getDate() - back); return iso(d); }
+  return todayIso;
+}
+
+const num = v => {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (WORD_NUMS[s] != null) return WORD_NUMS[s];
+  const m = s.match(/-?\d+(\.\d+)?/);
+  return m ? Number(m[0]) : null;
+};
+const list = v => String(v ?? '').split(/[,/]/).map(x => x.trim()).filter(Boolean);
+function seconds(v) {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (!s || s === '-' || s === '?') return null;
+  const mm = s.match(/^(\d+):(\d{2})$/);
+  if (mm) return Number(mm[1]) * 60 + Number(mm[2]);
+  const n = num(s);
+  if (n == null) return null;
+  return /min/.test(s) ? Math.round(n * 60) : Math.round(n);
+}
+function yards(v) {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (!s || s === '-' || s === '?') return null;
+  const n = num(s);
+  if (n == null) return null;
+  if (/mile/.test(s)) return Math.round(n * 1760);
+  if (/\bm\b|meter|metre/.test(s)) return Math.round(n * 1.0936);
+  return n;
+}
+
+// Reads the AI's lines into { clientSaid, dateSaid, entries: [{ said, sets: [{reps, weight_lb, seconds, distance_yd}] }] }.
+export function parseLines(text) {
+  const out = { clientSaid: '', dateSaid: '', entries: [] };
+  for (const raw of String(text || '').split('\n')) {
+    const line = raw.replace(/^[\s*\-•\d.)]+(?=[A-Za-z])/, '').trim();
+    if (!line) continue;
+    const c = line.match(/^client\s*:\s*(.*)$/i); if (c) { out.clientSaid = c[1].trim(); continue; }
+    const d = line.match(/^date\s*:\s*(.*)$/i); if (d) { out.dateSaid = d[1].trim(); continue; }
+    const parts = line.split('|').map(p => p.trim());
+    if (parts.length < 3 || !parts[0] || /^exercise/i.test(parts[0])) continue;
+    const [said, setsS, repsS, weightS = '?', timeS = '-', distS = '-'] = parts;
+    const reps = list(repsS).map(r => (r === '?' ? null : num(r)));
+    const bw = /body|bw|none|no weight/i.test(weightS);
+    const weights = bw ? [] : list(weightS).map(w => (w === '?' ? undefined : num(w)));
+    const times = list(timeS).map(seconds), dists = list(distS).map(yards);
+    let n = num(setsS);
+    if (!n || n < 1) n = Math.max(reps.length, weights.length, times.length, dists.length, 1);
+    n = Math.min(n, 20);
+    const pick = (arr, i) => (arr.length ? arr[Math.min(i, arr.length - 1)] : null);
+    const sets = Array.from({ length: n }, (_, i) => ({
+      reps: pick(reps, i) ?? null,
+      weight_lb: bw ? null : (pick(weights, i) === undefined ? undefined : pick(weights, i)),
+      seconds: pick(times, i) ?? null,
+      distance_yd: pick(dists, i) ?? null,
+    }));
+    out.entries.push({ said, sets });
+  }
+  return out;
+}
+
+// No AI: read the trainer's words directly, one exercise per sentence or comma-separated part.
+export function roughParse(text, exercises, clients) {
+  const out = { clientSaid: '', dateSaid: '', entries: [] };
+  const t = String(text || '');
+  const who = clients.find(c => new RegExp(`\\b${norm(c.name).split(' ')[0]}\\b`, 'i').test(norm(t)));
+  if (who) out.clientSaid = who.name.split(' ')[0];
+  const day = t.toLowerCase().match(/yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2}/);
+  out.dateSaid = day ? day[0] : 'today';
+  const parts = t.split(/[.;\n]|,\s*(?=(?:and\s+)?(?:then\s+)?(?:\d+|one|two|three|four|five|six)?\s*(?:sets?\s+)?[a-z])|\bthen\b|\band then\b/i).map(s => s && s.trim()).filter(Boolean);
+  for (const p of parts) {
+    const ex = matchExercise(p.replace(/\b\d+(\.\d+)?\b|\b(sets?|reps?|steps?|lbs?|pounds?|seconds?|secs?|minutes?|yards?|at|of|x|with|for|she|he|they|did|bodyweight|body weight)\b/gi, ' '), exercises);
+    const exByWords = ex || exercises.find(e => [e.name, ...(e.aliases || [])].some(a => norm(p).includes(norm(a)) && norm(a).length > 3));
+    if (!exByWords) continue;
+    const s = p.toLowerCase().replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\b/g, w => String(WORD_NUMS[w]));
+    const sets = num((s.match(/(\d+)\s*(?:sets?|rounds?)\b/) || s.match(/(\d+)\s*x\s*\d+/) || [])[1]);
+    const reps = num((s.match(/(\d+)\s*(?:reps?|steps?|each|per side)\b/) || s.match(/\d+\s*x\s*(\d+)/) || s.match(/sets?\s+of\s+(\d+)(?!\d)(?!\s*(?:sec|min|yard|yd|meter|metre|m\b))/) || [])[1]);
+    const lb = num((s.match(/(\d+(?:\.\d+)?)\s*(?:lbs?|pounds?)\b/) || s.match(/\bat\s+(\d+(?:\.\d+)?)\b/) || [])[1]);
+    const kg = num((s.match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos?)\b/) || [])[1]);
+    const secs = (() => { const m = s.match(/(\d+)\s*(seconds?|secs?|minutes?|mins?)\b/); return m ? seconds(`${m[1]} ${m[2]}`) : null; })();
+    const yd = (() => { const m = s.match(/(\d+)\s*(yards?|yds?|meters?|metres?|m)\b/); return m ? yards(`${m[1]} ${m[2]}`) : null; })();
+    const bw = /body\s*weight|\bbw\b|no weight/.test(s);
+    const weight = bw ? null : kg != null ? Math.round(kg * 2.2046) : lb != null ? lb : undefined;
+    const n = Math.min(sets || 1, 20);
+    out.entries.push({ said: p.trim(), _exercise: exByWords, sets: Array.from({ length: n }, () => ({ reps: reps ?? null, weight_lb: weight, seconds: secs, distance_yd: yd })) });
+  }
+  return out;
+}
+
+// Turns parsed words into a workout draft for the check screen, with everything that needs a look flagged.
+export function buildDraft(parsed, { clients, exercises, today, staffId }) {
+  const candidates = matchClients(parsed.clientSaid, clients);
+  const entries = parsed.entries.map((en, i) => {
+    const ex = en._exercise || matchExercise(en.said, exercises);
+    const kind = ex ? ex.kind : 'weight';
+    const sets = en.sets.map((s, k) => ({
+      set_no: k + 1,
+      reps: s.reps ?? null,
+      // Unknown weight on a weighted lift stays undefined so the check screen asks; bodyweight lifts carry none.
+      weight_lb: kind === 'weight' ? (s.weight_lb === undefined ? undefined : s.weight_lb) : (s.weight_lb ?? null),
+      seconds: s.seconds ?? null,
+      distance_yd: s.distance_yd ?? null,
+    }));
+    return { sort: i, said: en.said, exercise_id: ex ? ex.id : null, sets };
+  });
+  return {
+    client_id: candidates.length === 1 ? candidates[0].id : '',
+    client_said: parsed.clientSaid || '',
+    client_options: candidates.length > 1 ? candidates.map(c => c.id) : [],
+    workout_date: resolveDate(parsed.dateSaid, today),
+    staff_id: staffId || '',
+    entries,
+  };
+}
+
+// What still needs the trainer's eye before a workout can be saved. Empty list = ready.
+export function workoutProblems(w, exercises) {
+  const p = [];
+  if (!w.client_id) p.push(w.client_options && w.client_options.length ? 'Pick which client this was.' : `Pick the client${w.client_said ? ` (heard “${w.client_said}”)` : ''}.`);
+  if (!w.staff_id) p.push('Pick who trained them.');
+  if (!w.workout_date) p.push('Add the date.');
+  if (!w.entries.length) p.push('Add at least one exercise.');
+  w.entries.forEach(en => {
+    const ex = exercises.find(e => e.id === en.exercise_id);
+    const label = ex ? ex.name : en.said ? `“${en.said}”` : 'An exercise';
+    if (!ex) p.push(`${label}: pick it from the exercise list.`);
+    if (!en.sets.length) p.push(`${label}: add at least one set.`);
+    en.sets.forEach((s, i) => {
+      const has = [s.reps, s.seconds, s.distance_yd].some(v => v != null && v !== '');
+      if (!has) p.push(`${label}, set ${i + 1}: add the ${ex && ex.kind === 'time' ? 'time' : ex && ex.kind === 'distance' ? 'distance' : 'reps'}.`);
+      if (ex && ex.kind === 'weight' && s.weight_lb === undefined) p.push(`${label}, set ${i + 1}: add the weight (or leave it as bodyweight).`);
+    });
+  });
+  return p;
+}
+
+// One line per exercise for lists: "Seated cable row 3 × 12 @ 20 lb".
+export function entrySummary(name, sets) {
+  if (!sets.length) return name;
+  const same = sets.every(s => s.reps === sets[0].reps && s.weight_lb === sets[0].weight_lb && s.seconds === sets[0].seconds && s.distance_yd === sets[0].distance_yd);
+  const one = s => {
+    const amount = s.reps != null ? `${s.reps}` : s.seconds != null ? `${s.seconds}s` : s.distance_yd != null ? `${s.distance_yd} yd` : '?';
+    return s.weight_lb != null && s.weight_lb !== '' ? `${amount} @ ${s.weight_lb} lb` : amount;
+  };
+  return same ? `${name} ${sets.length} × ${one(sets[0])}` : `${name} ${sets.map(one).join(', ')}`;
+}
+
+// Pounds lifted: reps × weight, weighted sets only (bodyweight never counts).
+export const poundsLifted = sets => sets.reduce((t, s) => t + (s.weight_lb != null && s.reps != null ? Number(s.weight_lb) * Number(s.reps) : 0), 0);

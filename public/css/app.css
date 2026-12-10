@@ -193,3 +193,17 @@ table.std th{ font:600 12px/1.2 var(--label); text-transform:uppercase; letter-s
   .log-row{ grid-template-columns:1fr 1fr 1fr; }
   .log-row .field:first-child{ grid-column:1 / -1; }
 }
+
+/* Training hub */
+.dash-head{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:16px; margin-bottom:8px; }
+.dash-head h1{ margin:0; }
+.whoami{ min-width:220px; }
+table.sets{ width:100%; border-collapse:collapse; margin:12px 0 8px; }
+table.sets th{ text-align:left; font:600 12px/1.2 var(--label); text-transform:uppercase; letter-spacing:.6px; color:var(--muted); padding:6px 6px; }
+table.sets td, table.sets tbody th{ padding:4px 6px; }
+table.sets tbody th{ width:44px; font-weight:700; }
+table.sets input{ width:100%; min-width:64px; }
+table.sets td:last-child{ width:44px; }
+.newex{ display:grid; grid-template-columns:1fr 160px auto; gap:12px; align-items:end; margin-top:12px; padding:12px; border:1px dashed var(--ink); border-radius:6px; }
+@media (max-width:640px){ .newex{ grid-template-columns:1fr; } }
+[aria-invalid="true"]{ border-color:var(--err) !important; }
