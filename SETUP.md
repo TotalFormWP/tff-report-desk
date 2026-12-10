@@ -30,7 +30,10 @@ If a daily allowance runs out, nothing is lost:
 
 ---
 
-## Step 1 — Resend (email), about 5 minutes
+## Step 1 — Resend (email): skip it
+
+TFF downloads each report and sends it by hand, so the site has no email button and doesn't need Resend. The notes below are kept only in case you ever want automatic emails back.
+
 
 1. Sign up at **resend.com** using the **shared TFF email** (the same email you'll use for the team login in Step 2). That matters: with no domain set up, Resend only sends to the email the account was opened with, so every report lands in that shared inbox.
 2. Go to **API Keys → Create API key** (sending access). **Copy it somewhere safe.** You'll paste it into Cloudflare in Step 3.
