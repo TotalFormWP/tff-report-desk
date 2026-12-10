@@ -46,7 +46,11 @@ export function matchClients(said, clients) {
   if (full.length) return full;
   const first = clients.filter(c => norm(c.name).split(' ')[0] === n.split(' ')[0] && (n.split(' ').length === 1 || norm(c.name).includes(n.split(' ').slice(-1)[0])));
   if (first.length) return first;
-  return clients.filter(c => norm(c.name).startsWith(n));
+  const starts = clients.filter(c => norm(c.name).startsWith(n));
+  if (starts.length) return starts;
+  // A single name that is someone's last name ("Hale"), or every word said appears in the name.
+  const parts = n.split(' ');
+  return clients.filter(c => { const cw = norm(c.name).split(' '); return parts.every(w => cw.includes(w)); });
 }
 
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];

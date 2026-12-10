@@ -30,6 +30,7 @@ test('client names: full, first, and two with the same first name', () => {
   assert.deepEqual(matchClients('Wendy', clients).map(c => c.id), ['c1', 'c3']);
   assert.deepEqual(matchClients('Wendy Brooks', clients).map(c => c.id), ['c3']);
   assert.deepEqual(matchClients('?', clients), []);
+  assert.deepEqual(matchClients('Hale', clients).map(c => c.id), ['c4']);
 });
 
 test('dates: today, yesterday, a weekday, never the future', () => {

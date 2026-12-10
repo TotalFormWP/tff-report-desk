@@ -12,7 +12,7 @@
 import { assembleReportData, buildReportHTML, reportFileName } from '../public/js/report.js';
 import { validateRow, TESTS } from '../public/js/catalog.js';
 import { writeReport, numberWarnings, FriendlyError, readWorkout } from './ai.js';
-import { parseLines, roughParse, buildDraft, dropInvented } from '../public/js/workouts.js';
+import { parseLines, roughParse, buildDraft, dropInvented, matchClients } from '../public/js/workouts.js';
 import { renderPdf } from './pdf.js';
 import { sendReportEmail } from './email.js';
 import { getUser, sb, loadEvaluation } from './supabase.js';
@@ -105,7 +105,7 @@ async function readWorkoutDraft(env, token, body) {
   let parsed = lines ? dropInvented(parseLines(lines), text) : null;
   let source = 'ai';
   if (!parsed || !parsed.entries.length) { parsed = roughParse(text, exercises, clients); source = 'built-in'; }
-  else if (!parsed.clientSaid || parsed.clientSaid === '?') parsed.clientSaid = roughParse(text, exercises, clients).clientSaid;
+  else if (!matchClients(parsed.clientSaid, clients).length) parsed.clientSaid = roughParse(text, exercises, clients).clientSaid || parsed.clientSaid;
   const draft = buildDraft(parsed, { clients, exercises, today, staffId: body.staff_id || '' });
   return json({ draft: { ...draft, said: text }, source });
 }
