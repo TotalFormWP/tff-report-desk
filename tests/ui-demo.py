@@ -92,8 +92,11 @@ with sync_playwright() as p:
     expect(frame.get_by_text('What it shows').first).to_be_visible()
     expect(frame.get_by_text('Passed the standard version for the first time').first).to_be_visible()
     shot(page, '04-review')
-    page.get_by_role('button', name='Email PDF').click()
-    expect(page.get_by_text('On its way')).to_be_visible()
+    expect(page.get_by_role('button', name='Email PDF')).to_have_count(0)
+    with page.expect_download():
+        page.get_by_role('button', name='Download PDF').click()
+    expect(page.get_by_text('PDF downloaded')).to_be_visible()
+    expect(page.locator('h1 + .chip, .chip').first).to_contain_text('Downloaded')
     shot(page, '05-sent')
 
     # 3. New youth client: no pronoun or consent questions. Remove tests, add one from the full list, log weights.

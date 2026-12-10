@@ -64,6 +64,7 @@ export function liveStore(sb, getSession) {
       return saved;
     },
     async saveReport(id, report) { must(await sb.from('evaluations').update({ report, status: 'review' }).eq('id', id)); },
+    async markDownloaded(id) { must(await sb.from('evaluations').update({ status: 'sent', sent_at: new Date().toISOString(), error: null }).eq('id', id)); },
     async deleteEvaluation(id) { must(await sb.from('evaluations').delete().eq('id', id)); },
     // Training hub
     async exercises() { return must(await sb.from('exercises').select('*').order('name')); },
@@ -135,6 +136,7 @@ export function demoStore() {
       return e;
     },
     async saveReport(eid, report) { Object.assign(S.evaluations.find(x => x.id === eid), { report, status: 'review' }); },
+    async markDownloaded(eid) { Object.assign(S.evaluations.find(x => x.id === eid), { status: 'sent', sent_at: new Date().toISOString(), error: null }); },
     async deleteEvaluation(eid) { S.evaluations = S.evaluations.filter(x => x.id !== eid); S.results = S.results.filter(r => r.evaluation_id !== eid); },
     async exercises() { return [...S.exercises].sort((a, b) => a.name.localeCompare(b.name)); },
     async saveExercise(e) {

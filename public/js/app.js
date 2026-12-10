@@ -14,7 +14,7 @@ const app = document.getElementById('app');
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const STATUS = { draft: 'Draft', review: 'Ready to review', sent: 'Sent', failed: 'Send failed' };
+const STATUS = { draft: 'Draft', review: 'Ready to download', sent: 'Downloaded', failed: 'Ready to download' };
 const SPORT_OPTS = Object.entries(SPORTS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('');
 const DEMO = new URLSearchParams(location.search).has('demo');
 const EXERCISES = EXERCISE_LIST.map(e => e.name);
@@ -109,7 +109,7 @@ function viewStaff(first) {
     <div>${s.active ? '' : '<span class="chip draft">Inactive</span>'}</div><div></div>
     <div class="actions"><button class="btn small" data-edit="${s.id}">Edit</button></div></li>`).join('');
   shell('#/staff', `<h1>Staff</h1>
-    <p class="sub">${first ? 'Add your trainers first. ' : ''}Each evaluation asks who’s testing. That person signs the report. Anyone can download the PDF from the report screen, and “Email PDF” sends a copy to the TFF inbox.</p>
+    <p class="sub">${first ? 'Add your trainers first. ' : ''}Each evaluation asks who’s testing. That person signs the report. Download the PDF from the report screen and send it to the client yourself.</p>
     ${rows ? `<ul class="list">${rows}</ul>` : ''}
     <form id="f" class="card stack" style="max-width:640px;margin-top:20px"><h2 id="fh">Add a trainer</h2>
       <input type="hidden" id="sid">
@@ -164,9 +164,8 @@ async function viewList() {
     ${evs.length ? `<ul class="list">${evs.map(e => `<li>
       <div><div class="who">${esc(e.client?.name || '—')}</div><div class="meta">${esc(e.eval_type)} · ${esc(longDate(e.eval_date))}${staffById(e.staff_id).full_name ? ` · ${esc(staffById(e.staff_id).full_name)}` : ''}</div></div>
       <div><span class="chip ${e.status}">${STATUS[e.status]}</span></div>
-      <div class="meta">${e.sent_at ? 'Sent ' + new Date(e.sent_at).toLocaleDateString() : ''}</div>
-      <div class="actions">${e.status === 'draft' ? `<a class="btn small" href="#/eval/${e.id}">Continue</a>` : `<a class="btn small" href="#/review/${e.id}">${e.status === 'failed' ? 'Send again' : 'Open'}</a>`}</div>
-      ${e.status === 'failed' && e.error ? `<div class="err-line">${esc(e.error)}</div>` : ''}
+      <div class="meta">${e.sent_at ? 'Downloaded ' + new Date(e.sent_at).toLocaleDateString() : ''}</div>
+      <div class="actions">${e.status === 'draft' ? `<a class="btn small" href="#/eval/${e.id}">Continue</a>` : `<a class="btn small" href="#/review/${e.id}">Open</a>`}</div>
     </li>`).join('')}</ul>` : '<div class="empty card">No evaluations yet. Add a client to get started.</div>'}`);
 }
 
@@ -704,16 +703,14 @@ async function viewReview(id) {
     const data = assembleReportData({ ...loaded, report: report || {} });
     shell('#/', `<p class="hint" style="margin:0"><a href="#/client/${client.id}">${esc(client.name)}</a> · <a href="#/eval/${id}">Edit results</a></p>
       <div class="actions" style="justify-content:space-between"><h1>Review report</h1><span class="chip ${e.status}">${STATUS[e.status]}</span></div>
-      <p class="sub">Read and edit every paragraph. The preview on the right is exactly what gets emailed.</p>
-      ${e.status === 'failed' && e.error ? `<div class="msg err">Last send failed: ${esc(e.error)}</div>` : ''}
+      <p class="sub">Read and edit every paragraph. The preview is exactly what the PDF will look like. Download it and send it to the client yourself.</p>
       <div id="note" aria-live="polite">${notice ? `<div class="msg warn">${esc(notice)}</div>` : ''}</div>
       <div class="review">
         <div class="stack" id="editor">${report ? editorHTML(data) : `<div class="card"><p>No text yet.</p><button class="btn primary" id="write">Write report</button></div>`}</div>
         <div class="preview-wrap"><iframe id="pv" title="Report preview"></iframe></div>
       </div>
       <div class="sticky-actions"><div id="out" aria-live="polite"></div><div class="actions">
-        ${report ? `<button class="btn primary" id="send">${e.status === 'sent' ? 'Send again' : e.status === 'failed' ? 'Send again' : 'Email PDF'}</button>
-        <button class="btn" id="dl">Download PDF</button><button class="btn" id="rewrite">Rewrite with AI</button>` : ''}
+        ${report ? `<button class="btn primary" id="dl">Download PDF</button><button class="btn" id="rewrite">Rewrite with AI</button>` : ''}
       </div></div>`);
     preview(data); warnings(data);
     const w = $('#write'); if (w) w.onclick = write;
@@ -797,6 +794,9 @@ async function viewReview(id) {
       a.href = URL.createObjectURL(blob);
       a.download = store.demo ? 'Demo_Post_Evaluation_Report.html' : reportFileName(client.name);
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      if (e.status !== 'sent') { await store.markDownloaded(id); e.status = 'sent'; e.sent_at = new Date().toISOString(); }
+      const chip = $('h1 + .chip'); if (chip) { chip.className = 'chip sent'; chip.textContent = STATUS.sent; }
+      $('#out').innerHTML = '<div class="msg ok">PDF downloaded. Send it to the client however you like.</div>';
     } catch (err) { $('#out').innerHTML = errBox(err); }
     btn.disabled = false; btn.textContent = label;
   }
