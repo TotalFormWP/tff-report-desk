@@ -265,3 +265,13 @@ test('read-workout: a number the trainer never said is dropped and flagged', asy
   assert.equal(j.draft.entries[1].sets[0].reps, 10);
   assert.equal(j.draft.entries[1].sets[0].weight_lb, 35);   // 16 kg ≈ 35 lb
 });
+
+test('read-workout: a weight or set count is never reused as reps', async () => {
+  const ai = { run: async () => ({ response: 'CLIENT: Mila\nDATE: today\ncable rows | 3 | 20 | 20 | - | -\nwalking lunges | 3 | 20 | bodyweight | - | -\ntrap bar deadlift | 3 | 5,5,3 | 135,155,175 | - | -\nplank | 3 | 20 | - | 45 | -' }) };
+  const r = await call(env(ai), '/api/read-workout', { body: { text: 'Mila: cable rows for 3 sets at 20lbs, walking lunges 3 sets of 20 steps with bodyweight, trap bar deadlift 135 for 5, 155 for 5, 175 for 3, plank 3 rounds of 45 seconds', today: '2026-12-10' } });
+  const d = (await r.json()).draft;
+  assert.deepEqual(d.entries[0].sets.map(s => [s.reps, s.weight_lb]), [[null, 20], [null, 20], [null, 20]]);
+  assert.deepEqual(d.entries[1].sets.map(s => s.reps), [20, 20, 20]);
+  assert.deepEqual(d.entries[2].sets.map(s => [s.reps, s.weight_lb]), [[5, 135], [5, 155], [3, 175]]);
+  assert.deepEqual(d.entries[3].sets.map(s => [s.reps, s.seconds]), [[null, 45], [null, 45], [null, 45]]);
+});

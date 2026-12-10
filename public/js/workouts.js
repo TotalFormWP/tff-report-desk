@@ -149,21 +149,38 @@ export function roughParse(text, exercises, clients) {
   return out;
 }
 
-// Every number the trainer actually said, plus its unit conversions. A number from the AI that isn't
-// here was made up, so it's dropped and the check screen asks for it instead.
+// Every number the trainer actually said, tagged by what it was said as ("20 lbs" is a weight, "3 sets" a set count,
+// "45 seconds" a time), with unit conversions. A number from the AI that the trainer never said in that role
+// was made up, so it's dropped and the check screen asks for it instead.
+const TAGS = [
+  ['w', /^\s*(?:lbs?|pounds?|kg|kgs|kilos?)\b/], ['s', /^\s*(?:sets?|rounds?|times)\b|^\s*x\s*\d/], ['r', /^\s*(?:reps?|steps?|each|per side|a side)\b/],
+  ['t', /^\s*(?:sec|secs|seconds?|min|mins|minutes?)\b/], ['d', /^\s*(?:yards?|yds?|meters?|metres?|m\b|miles?)/],
+];
 export function saidNumbers(text) {
-  const t = String(text || '').toLowerCase();
-  const nums = [...t.matchAll(/\d+(?:\.\d+)?/g)].map(m => Number(m[0]));
-  Object.entries(WORD_NUMS).forEach(([w, n]) => { if (new RegExp(`\\b${w}\\b`).test(t)) nums.push(n); });
-  [...t.matchAll(/(\d+):(\d{2})/g)].forEach(m => nums.push(Number(m[1]) * 60 + Number(m[2])));
-  const out = new Set();
-  nums.forEach(n => { [n, n * 60, Math.round(n * 2.2046), Math.round(n * 2.2), Math.round(n * 1.0936), Math.round(n * 1760), Math.round(n * 3) / 1].forEach(x => out.add(x)); });
-  return out;
+  const t = String(text || '').toLowerCase().replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty)\b/g, w => String(WORD_NUMS[w]));
+  const by = { w: new Set(), s: new Set(), r: new Set(), t: new Set(), d: new Set(), n: new Set() };
+  for (const m of t.matchAll(/(\d+(?:\.\d+)?)(?::(\d{2}))?/g)) {
+    const n = Number(m[1]), after = t.slice(m.index + m[0].length, m.index + m[0].length + 14), before = t.slice(Math.max(0, m.index - 4), m.index);
+    if (m[2]) { by.t.add(n * 60 + Number(m[2])); continue; }
+    let tag = (TAGS.find(([, re]) => re.test(after)) || ['n'])[0];
+    if (tag === 'n' && /\bat\s$/.test(before)) tag = 'w';
+    if (tag === 'w') { [n, Math.round(n * 2.2046), Math.round(n * 2.2)].forEach(x => by.w.add(x)); }
+    else if (tag === 't') { [n, n * 60].forEach(x => by.t.add(x)); }
+    else if (tag === 'd') { [n, Math.round(n * 1.0936), Math.round(n * 1760)].forEach(x => by.d.add(x)); }
+    else by[tag].add(n);
+  }
+  const has = (v, ...tags) => tags.some(k => by[k].has(Number(v)));
+  return {
+    reps: v => has(v, 'r', 'n'),
+    weight: v => has(v, 'w', 'n'),
+    seconds: v => has(v, 't', 'n'),
+    distance: v => has(v, 'd', 'n'),
+  };
 }
 export function dropInvented(parsed, text) {
   const low = String(text || '').toLowerCase();
   // Where each exercise was mentioned, so its numbers are checked against the words around it.
-  const at = parsed.entries.map(en => { const i = low.indexOf(String(en.said || '').toLowerCase()); return i >= 0 ? i : -1; });
+  const at = parsed.entries.map(en => low.indexOf(String(en.said || '').toLowerCase()));
   const found = at.every(i => i >= 0) && at.every((v, i) => i === 0 || v > at[i - 1]);
   parsed.entries.forEach((en, i) => {
     let ok;
@@ -172,12 +189,11 @@ export function dropInvented(parsed, text) {
       const to = i === at.length - 1 ? low.length : at[i + 1];
       ok = saidNumbers(low.slice(from, to));
     } else ok = saidNumbers(low);
-    const bad = v => v != null && !ok.has(Number(v));
     en.sets.forEach(s => {
-      if (bad(s.reps)) s.reps = null;
-      if (s.weight_lb !== undefined && bad(s.weight_lb)) s.weight_lb = undefined;
-      if (bad(s.seconds)) s.seconds = null;
-      if (bad(s.distance_yd)) s.distance_yd = null;
+      if (s.reps != null && !ok.reps(s.reps)) s.reps = null;
+      if (s.weight_lb != null && !ok.weight(s.weight_lb)) s.weight_lb = undefined;
+      if (s.seconds != null && !ok.seconds(s.seconds)) s.seconds = null;
+      if (s.distance_yd != null && !ok.distance(s.distance_yd)) s.distance_yd = null;
     });
   });
   return parsed;
