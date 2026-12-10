@@ -219,18 +219,29 @@ export function saidNumbers(text) {
     distance: v => has(v, 'd', 'n') || near(v, 'd'),
   };
 }
+// The words around each exercise: from the end of the one before to the start of the one after.
+export function segmentsFor(entries, text, part) {
+  const low = String(text || '').toLowerCase();
+  const at = entries.map(en => low.indexOf(String(en.said || '').toLowerCase()));
+  const found = at.length && at.every(i => i >= 0) && at.every((v, i) => i === 0 || v > at[i - 1]);
+  if (!found) return entries.map(() => (entries.length === 1 ? low : null));
+  // After: from the name to the end of its clause. Before: what's left between the last clause and the name.
+  const after = at.map((pos, i) => {
+    const a = low.slice(pos, i === at.length - 1 ? low.length : at[i + 1]);
+    const cut = a.search(/[.;]|,\s*(?:then|and|next|after that)\b/);
+    return cut > 0 ? a.slice(0, cut) : a;
+  });
+  const before = at.map((pos, i) => low.slice(i === 0 ? 0 : at[i - 1] + after[i - 1].length, pos));
+  if (part === 'after') return after;
+  if (part === 'before') return before;
+  return at.map((pos, i) => low.slice(i === 0 ? 0 : at[i - 1] + String(entries[i - 1].said).length, i === at.length - 1 ? low.length : at[i + 1]));
+}
+
 export function dropInvented(parsed, text) {
   const low = String(text || '').toLowerCase();
-  // Where each exercise was mentioned, so its numbers are checked against the words around it.
-  const at = parsed.entries.map(en => low.indexOf(String(en.said || '').toLowerCase()));
-  const found = at.every(i => i >= 0) && at.every((v, i) => i === 0 || v > at[i - 1]);
+  const segs = segmentsFor(parsed.entries, low);
   parsed.entries.forEach((en, i) => {
-    let ok;
-    if (found) {
-      const from = i === 0 ? 0 : at[i - 1] + String(parsed.entries[i - 1].said).length;
-      const to = i === at.length - 1 ? low.length : at[i + 1];
-      ok = saidNumbers(low.slice(from, to));
-    } else ok = saidNumbers(low);
+    const ok = saidNumbers(segs[i] ?? low);
     en.sets.forEach(s => {
       if (s.reps != null && !ok.reps(s.reps)) s.reps = null;
       if (s.weight_lb != null && !ok.weight(s.weight_lb)) s.weight_lb = undefined;
@@ -244,15 +255,28 @@ export function dropInvented(parsed, text) {
 // Turns parsed words into a workout draft for the check screen, with everything that needs a look flagged.
 export function buildDraft(parsed, { clients, exercises, today, staffId, text }) {
   const candidates = matchClients(parsed.clientSaid, clients);
+  const segs = text ? segmentsFor(parsed.entries, text) : [];
+  const afters = text ? segmentsFor(parsed.entries, text, 'after') : [];
+  const befores = text ? segmentsFor(parsed.entries, text, 'before') : [];
   const entries = parsed.entries.map((en, i) => {
     let ex = en._exercise || matchExercise(en.said, exercises);
+    // What the trainer's own words around this exercise say, for anything the reader left out.
+    const seg = segs[i] || '';
+    const one = (str, re) => { const all = [...String(str || '').matchAll(re)]; return all.length === 1 ? all[0] : null; };
+    const hint = re => (afters[i] != null ? one(afters[i], re) || ([...afters[i].matchAll(re)].length ? null : one(befores[i], re)) : one(seg, re));
+    const dHint = hint(/(\d+(?:\.\d+)?)\s*(meters?|metres?|m\b|yards?|yds?)/g);
+    const tHint = hint(/(\d+(?:\.\d+)?)\s*(seconds?|secs?|minutes?|mins?)\b/g);
+    const wHint = hint(/(?:\b(?:the|with)\s+(\d+)s\b)|(?:(\d+(?:\.\d+)?)\s*(?:lbs?|pounds?)\b)/g);
     // Distance or time said ("500 meter row") but the lift found is a weighted one: prefer the machine or carry of that name.
-    if (ex && ex.kind === 'weight' && en.sets.some(s => s.distance_yd != null || s.seconds != null)) {
+    if (ex && ex.kind === 'weight' && (en.sets.some(s => s.distance_yd != null || s.seconds != null) || dHint || tHint)) {
       const sw = words(en.said);
       const alt = exercises.find(e => e.active !== false && (e.kind === 'distance' || e.kind === 'time') && [e.name, ...(e.aliases || [])].some(l => words(l).some(w => sw.some(x => w === x || w.startsWith(x)))));
       if (alt) ex = alt;
     }
     const kind = ex ? ex.kind : 'weight';
+    if (dHint && (kind === 'distance' || !ex) && en.sets.every(s => s.distance_yd == null)) en.sets.forEach(s => { s.distance_yd = yards(`${dHint[1]} ${dHint[2]}`); });
+    if (tHint && (kind === 'time' || kind === 'distance' || !ex) && en.sets.every(s => s.seconds == null) && !dHint) en.sets.forEach(s => { s.seconds = seconds(`${tHint[1]} ${tHint[2]}`); });
+    if (wHint && kind !== 'bodyweight' && en.sets.every(s => s.weight_lb === undefined || s.weight_lb === null) && !/body\s*weight|\bbw\b/.test(seg)) en.sets.forEach(s => { s.weight_lb = Number(wHint[1] || wHint[2]); });
     const sets = en.sets.map((s, k) => ({
       set_no: k + 1,
       reps: s.reps ?? null,

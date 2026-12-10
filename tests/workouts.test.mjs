@@ -119,3 +119,14 @@ test('"500 meter row" is the rowing machine; "with the 25s" is a weight; meters 
   assert.equal(p.entries[1].sets[0].distance_yd, 22);
   assert.equal(p.entries[1].sets[0].weight_lb, 90);
 });
+
+test('the trainer’s own words fill what the reader left out', () => {
+  const text = 'Matteo incline dumbbell press 3 sets of 10 with the 25s, sled push 4 rounds of 20 meters at 90 pounds, then 2 rounds of 500 meter row';
+  const p = parseLines('CLIENT: Mila\nincline dumbbell press | 3 | 10 | ? | - | -\nsled push | 4 | ? | 90 | - | -\nrow | 2 | ? | ? | - | -');
+  const d = buildDraft(p, { ...ctx, text });
+  assert.deepEqual(d.entries[0].sets.map(s => s.weight_lb), [25, 25, 25]);
+  assert.deepEqual(d.entries[1].sets.map(s => s.distance_yd), [22, 22, 22, 22]);
+  assert.equal(exercises.find(e => e.id === d.entries[2].exercise_id).name, 'Rower');
+  assert.deepEqual(d.entries[2].sets.map(s => s.distance_yd), [547, 547]);
+  assert.deepEqual(workoutProblems(d, exercises), []);
+});
