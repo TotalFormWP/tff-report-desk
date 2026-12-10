@@ -107,7 +107,7 @@ async function readWorkoutDraft(env, token, body) {
   if (!parsed || !parsed.entries.length) { parsed = roughParse(text, exercises, clients); source = 'built-in'; }
   else if (!matchClients(parsed.clientSaid, clients).length) parsed.clientSaid = roughParse(text, exercises, clients).clientSaid || parsed.clientSaid;
   const draft = buildDraft(parsed, { clients, exercises, today, staffId: body.staff_id || '', text });
-  return json({ draft: { ...draft, said: text }, source });
+  return json({ draft: { ...draft, said: text }, source, lines: body.debug ? lines : undefined });
 }
 
 export default {
