@@ -91,3 +91,31 @@ test('summaries and pounds lifted (bodyweight never counts)', () => {
   assert.equal(entrySummary('Bench press', [{ reps: 8, weight_lb: 95 }, { reps: 6, weight_lb: 105 }]), 'Bench press 8 @ 95 lb, 6 @ 105 lb');
   assert.equal(poundsLifted([{ reps: 10, weight_lb: 35 }, { reps: 20, weight_lb: null }, { reps: 8, weight_lb: '100' }]), 1150);
 });
+
+test('a lift that isn’t on the list stays unmatched instead of becoming a similar one', () => {
+  assert.equal(matchExercise('zercher squats', exercises), null);
+  assert.equal(matchExercise('barbell bench press', exercises)?.name, 'Bench press');
+  assert.equal(matchExercise('heavy goblet squats', exercises)?.name, 'Goblet squat');
+});
+
+test('misheard names still find the client; partners are spotted', async () => {
+  const { otherClientsMentioned } = await import('../public/js/workouts.js');
+  assert.deepEqual(matchClients('Mateo', [{ id: 'm', name: 'Matteo Margalitadze' }]).map(c => c.id), ['m']);
+  assert.deepEqual(matchClients('Jonathon', [{ id: 'j', name: 'Jonathan Cohen' }]).map(c => c.id), ['j']);
+  assert.deepEqual(matchClients('Mia', [{ id: 'm', name: 'Mila Kostel' }]).map(c => c.id), []);   // too short to guess
+  const two = [{ id: 'm', name: 'Matteo Margalitadze' }, { id: 'j', name: 'Jonathan Cohen' }];
+  assert.deepEqual(otherClientsMentioned('Matteo and Jonathan partner session', two, 'm'), ['j']);
+  assert.deepEqual(otherClientsMentioned('Matteo did squats', two, 'm'), []);
+});
+
+test('"500 meter row" is the rowing machine; "with the 25s" is a weight; meters survive the number check', async () => {
+  const { dropInvented } = await import('../public/js/workouts.js');
+  const d = buildDraft(parseLines('CLIENT: Mila\nrow | 2 | ? | - | - | 500 meters'), ctx);
+  assert.equal(exercises.find(e => e.id === d.entries[0].exercise_id).name, 'Rower');
+  const text = 'Mila incline dumbbell press 3 sets of 10 with the 25s, sled push 4 rounds of 20 meters at 90 pounds';
+  const p = dropInvented(parseLines('CLIENT: Mila\nincline dumbbell press | 3 | 10 | 25 | - | -\nsled push | 4 | ? | 90 | - | 22'), text);
+  assert.equal(p.entries[0].sets[0].weight_lb, 25);
+  assert.equal(p.entries[0].sets[0].reps, 10);
+  assert.equal(p.entries[1].sets[0].distance_yd, 22);
+  assert.equal(p.entries[1].sets[0].weight_lb, 90);
+});

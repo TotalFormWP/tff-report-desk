@@ -178,7 +178,8 @@ Rules:
 - Never invent or assume a number. If the trainer did not say the reps, write ? for reps. If they did not say a weight, write ?.
   Write - for time or distance that doesn't apply.
 - "3 sets of 10" means sets 3, reps 10. "3x10" means the same. "20 steps" or "10 each side" are reps.
-- Weight is in pounds: convert kilograms (1 kg = 2.2 lb). "bodyweight", "no weight" or a body-weight exercise said without a weight means bodyweight.
+- Weight is in pounds: convert kilograms (1 kg = 2.2 lb). "With the 25s" means 25 lb dumbbells: weight 25.
+- Partner or group sessions: write the first client named on the CLIENT line. "bodyweight", "no weight" or a body-weight exercise said without a weight means bodyweight.
 - If weights or reps differ by set, list them in order separated by commas.
 - Holds and timed work go in time (seconds). Carries, sled pushes and runs go in distance (yards; convert meters).`;
 

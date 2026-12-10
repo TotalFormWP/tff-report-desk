@@ -155,7 +155,7 @@ export function demoStore() {
     async deleteWorkout(wid) { S.workouts = S.workouts.filter(x => x.id !== wid); S.sets = S.sets.filter(x => x.workout_id !== wid); },
     async readWorkout(text, staff_id, today) {
       const clients = S.clients.filter(c => !c.archived);
-      const draft = buildDraft(roughParse(text, S.exercises, clients), { clients, exercises: S.exercises, today, staffId: staff_id });
+      const draft = buildDraft(roughParse(text, S.exercises, clients), { clients, exercises: S.exercises, today, staffId: staff_id, text });
       return { draft: { ...draft, said: text }, source: 'built-in', notice: 'Demo mode reads the words with the built-in reader. On the live site the free AI reads them.' };
     },
     async generate(eid) {

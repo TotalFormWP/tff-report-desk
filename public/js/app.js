@@ -188,7 +188,13 @@ async function viewClient(id) {
   const c = id ? await store.client(id) : { name: '', dob: '', sex: '', sport: 'general', position: '', trainer_id: (me() || {}).id || null };
   const [history, workouts, exercises] = id ? await Promise.all([store.clientEvaluations(id), store.clientWorkouts(id), store.exercises()]) : [[], [], []];
   const exName = Object.fromEntries(exercises.map(e => [e.id, e.name]));
+  const month = workouts.filter(w => String(w.workout_date).slice(0, 7) === todayISO().slice(0, 7)).length;
+  const top = id ? `<p class="sub">${esc(SPORTS[c.sport]?.label || 'General fitness')} · Age ${ageOn(c.dob, todayISO())} · ${c.trainer_id ? `Main trainer: ${esc(staffById(c.trainer_id).full_name || '')}` : 'No main trainer yet'}
+      · ${workouts.length} session${workouts.length === 1 ? '' : 's'} logged, ${month} this month</p>
+    <div class="actions"><a class="btn primary" href="#/workout/new/${id}">Log workout</a><a class="btn" href="#/eval/new/${id}">Start evaluation</a></div>` : '';
   shell('#/clients', `<h1>${id ? esc(c.name) : 'New client'}</h1>
+    ${top}
+    ${id ? '' : `
     <form id="f" class="card stack" style="max-width:760px" novalidate>
       <div class="grid2">
         <div class="field"><label for="nm">Full name</label><input id="nm" required value="${esc(c.name)}"></div>
@@ -204,9 +210,10 @@ async function viewClient(id) {
       </div>
       <div class="grid2"><div class="field"><label for="tr">Main trainer</label><select id="tr"><option value="">None yet</option>${staffList.filter(s => s.active || s.id === c.trainer_id).map(s => `<option value="${s.id}"${s.id === c.trainer_id ? ' selected' : ''}>${esc(s.full_name)}</option>`).join('')}</select>
         <span class="hint">They’ll see this client on their dashboard.</span></div></div>
-      <div class="actions"><button class="btn primary" type="submit">Save client</button>${id ? `<a class="btn" href="#/workout/new/${id}">Log workout</a><a class="btn" href="#/eval/new/${id}">Start evaluation</a>` : ''}</div>
+      <div class="actions"><button class="btn primary" type="submit">Save client</button></div>
       <div id="out" aria-live="polite"></div>
     </form>
+`}
     ${id ? `<h2 style="margin-top:32px">Workouts (${workouts.length})</h2>${workouts.length ? `<ul class="list">${workouts.slice(0, 30).map(w => {
       const ents = entriesFromSets(w.sets);
       return `<li><div><div class="who">${esc(longDate(w.workout_date))}</div><div class="meta">${esc(staffById(w.staff_id).full_name || '')} · ${esc(ents.slice(0, 3).map(en => entrySummary(exName[en.exercise_id] || 'Exercise', en.sets)).join(' · '))}${ents.length > 3 ? ` · +${ents.length - 3} more` : ''}</div></div><div></div><div></div>
@@ -214,7 +221,27 @@ async function viewClient(id) {
     ${id ? `<h2 style="margin-top:32px">Evaluations</h2>${history.length ? `<ul class="list">${history.slice().reverse().map(e => `<li>
       <div><div class="who">${esc(e.eval_type)}</div><div class="meta">${esc(longDate(e.eval_date))} · ${e.results.length} tests</div></div>
       <div><span class="chip ${e.status}">${STATUS[e.status]}</span></div><div></div>
-      <div class="actions"><a class="btn small" href="#/${e.status === 'draft' ? 'eval' : 'review'}/${e.id}">Open</a></div></li>`).join('')}</ul>` : '<p class="hint">No evaluations yet.</p>'}` : ''}`);
+      <div class="actions"><a class="btn small" href="#/${e.status === 'draft' ? 'eval' : 'review'}/${e.id}">Open</a></div></li>`).join('')}</ul>` : '<p class="hint">No evaluations yet.</p>'}` : ''}
+    ${id ? `<details class="card profile" style="margin-top:32px"${c.trainer_id ? '' : ' open'}><summary><h2 style="display:inline">Profile</h2> <span class="hint">name, birthday, sport, main trainer</span></summary>
+    <form id="f" class="card stack" style="max-width:760px" novalidate>
+      <div class="grid2">
+        <div class="field"><label for="nm">Full name</label><input id="nm" required value="${esc(c.name)}"></div>
+        <div class="field"><label for="dob">Date of birth</label><input id="dob" type="date" required value="${esc(c.dob || '')}"></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label for="sex">Sex (picks the norm tables)</label><select id="sex" required>
+          <option value="">Choose…</option><option value="female">Female</option><option value="male">Male</option><option value="unspecified">Not recorded (every test tracked)</option></select></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label for="sp">Sport</label><select id="sp">${SPORT_OPTS}</select></div>
+        <div class="field"><label for="po">Position (optional)</label><input id="po" value="${esc(c.position || '')}"></div>
+      </div>
+      <div class="grid2"><div class="field"><label for="tr">Main trainer</label><select id="tr"><option value="">None yet</option>${staffList.filter(s => s.active || s.id === c.trainer_id).map(s => `<option value="${s.id}"${s.id === c.trainer_id ? ' selected' : ''}>${esc(s.full_name)}</option>`).join('')}</select>
+        <span class="hint">They’ll see this client on their dashboard.</span></div></div>
+      <div class="actions"><button class="btn primary" type="submit">Save client</button></div>
+      <div id="out" aria-live="polite"></div>
+    </form>
+</details>` : ''}`);
   $('#sex').value = c.sex || ''; $('#sp').value = c.sport || 'general';
   $('#f').onsubmit = async ev => {
     ev.preventDefault();
@@ -818,6 +845,8 @@ async function viewDashboard() {
   };
   shell('#/', `<div class="dash-head"><h1>${t ? `${esc(firstOf(t.full_name))}’s dashboard` : 'Dashboard'}</h1>${whoPicker(t)}</div>
     ${t ? '' : '<p class="sub">Pick your name once on this device. Your clients and the sessions you log show up here.</p>'}
+    ${(() => { const d = readWDraft(); if (!d || !(d.entries || []).length) return ''; const who = (clients.find(c => c.id === d.client_id) || {}).name;
+      return `<div class="msg warn" role="status">You have a session that isn’t saved yet${who ? ` for ${esc(who)}` : ''}. <a href="#/log">Continue checking it</a> · <button type="button" class="btn link" id="dropdraft">Discard it</button></div>`; })()}
     <section class="card stack" aria-labelledby="h-say"><h2 id="h-say">Log a session</h2>
       <div class="field"><label for="say">Say or type what you did</label>
         <textarea id="say" rows="4" placeholder="e.g. Session with Wendy today. Cable rows, 3 sets of 12 at 20 lb. Walking lunges, 3 sets of 20 steps, bodyweight."></textarea>
@@ -831,6 +860,7 @@ async function viewDashboard() {
       <h2 style="margin-top:28px">Your recent sessions</h2>
       ${mySessions.length ? `<ul class="list">${mySessions.slice(0, 8).map(w => `<li><div><div class="who">${esc(nameOf(w.client_id))}</div><div class="meta">${esc(longDate(w.workout_date))}</div></div><div></div><div></div><div class="actions"><a class="btn small" href="#/workout/${w.id}">Open</a></div></li>`).join('')}</ul>` : '<p class="hint">Sessions you log will show here.</p>'}` : ''}`);
   wireWho(viewDashboard);
+  const dd = $('#dropdraft'); if (dd) dd.onclick = () => { if (confirm('Discard the unsaved session?')) { clearWDraft(); viewDashboard(); } };
   const q = $('#q'); if (q) q.oninput = () => { const v = q.value.toLowerCase(); $$('#cl li').forEach(li => { li.hidden = !li.dataset.n.includes(v); }); };
   $('#read').onclick = async () => {
     const text = $('#say').value.trim();
@@ -886,7 +916,7 @@ async function viewWorkout({ id, clientId, fromDraft }) {
       <div class="field" style="flex:1"><label for="ex${i}">Exercise${en.said ? ` <span class="hint">· heard “${esc(en.said)}”</span>` : ''}</label>
         <select id="ex${i}" data-ex="${i}"${ex ? '' : ' aria-invalid="true"'}><option value="">Choose…</option>${opts}<option value="__new">+ Add a new exercise…</option></select></div>
       <button class="btn small" type="button" data-delex="${i}" aria-label="Remove ${esc(ex ? ex.name : 'this exercise')}">Remove</button></div>`;
-    const newForm = en._new ? `<div class="newex"><div class="field"><label for="nn${i}">New exercise name</label><input id="nn${i}" value="${esc(en._newName ?? en.said ?? '')}"></div>
+    const newForm = en._new ? `<div class="newex"><div class="field"><label for="nn${i}">New exercise name</label><input id="nn${i}" value="${esc(en._newName ?? (en.said ? en.said.charAt(0).toUpperCase() + en.said.slice(1) : ''))}"></div>
       <div class="field"><label for="nk${i}">Type</label><select id="nk${i}">${Object.entries(KIND_LABEL).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
       <button class="btn small primary" type="button" data-addex="${i}">Add to the list</button></div>` : '';
     const cols = [showReps && 'Reps', showTime && 'Time (s)', showDist && 'Distance (yd)', 'Weight (lb)'].filter(Boolean);
@@ -904,7 +934,7 @@ async function viewWorkout({ id, clientId, fromDraft }) {
   const render = () => {
     const opts = W.client_options && W.client_options.length ? W.client_options : [];
     const sortedClients = [...clients].sort((a, b) => (opts.includes(b.id) - opts.includes(a.id)) || ((b.trainer_id === W.staff_id) - (a.trainer_id === W.staff_id)) || a.name.localeCompare(b.name));
-    const problems = workoutProblems(W, exercises);
+    const problems = workoutProblems({ ...W, today: todayISO() }, exercises);
     shell('#/', `<h1>${W.id ? 'Workout' : W.said ? 'Check the session' : 'Log a workout'}</h1>
       ${notice ? `<div class="msg warn">${esc(notice)}</div>` : ''}
       ${W.said ? `<details class="proto"><summary>What you said</summary><p>${esc(W.said)}</p></details>` : ''}
@@ -914,6 +944,10 @@ async function viewWorkout({ id, clientId, fromDraft }) {
         <div class="field"><label for="wd">Date</label><input id="wd" type="date" value="${esc(W.workout_date || '')}" max="${todayISO()}"></div>
         <div class="field"><label for="ws">Trained by</label><select id="ws"><option value="">Choose…</option>${staffList.filter(s => s.active || s.id === W.staff_id).map(s => `<option value="${s.id}"${s.id === W.staff_id ? ' selected' : ''}>${esc(s.full_name)}</option>`).join('')}</select></div>
       </div>
+      ${!W.id ? `<div class="field"><label for="also">Same workout for others too (partner or group session)</label>
+        <div class="also">${(W.also_ids || []).map(cid => `<span class="chip-also">${esc((clients.find(c => c.id === cid) || {}).name || 'Client')} <button type="button" class="btn link" data-unalso="${cid}" aria-label="Don’t save for ${esc((clients.find(c => c.id === cid) || {}).name || 'this client')}">✕</button></span>`).join('')}
+        <select id="also"><option value="">Add a client…</option>${sortedClients.filter(c => c.id !== W.client_id && !(W.also_ids || []).includes(c.id)).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>
+        ${(W.also_ids || []).length && W.said ? '<span class="hint">Heard more than one client, so they’re added here. Remove anyone who wasn’t there.</span>' : ''}</div>` : ''}
       ${!W.id && W.client_id && !W.entries.length ? '<div class="actions"><button class="btn" type="button" id="repeat">Repeat last workout</button></div>' : ''}</section>
       <section id="entries">${W.entries.map(entryCard).join('')}</section>
       <div class="actions"><button class="btn" type="button" id="addex">+ Add exercise</button></div>
@@ -938,10 +972,12 @@ async function viewWorkout({ id, clientId, fromDraft }) {
   }
 
   function wire() {
-    $('#wc').onchange = () => { W.client_id = $('#wc').value; rerender(); };
+    $('#wc').onchange = () => { W.client_id = $('#wc').value; W.also_ids = (W.also_ids || []).filter(x => x !== W.client_id); rerender(); };
     $('#wd').onchange = () => { W.workout_date = $('#wd').value; rerender(); };
     $('#ws').onchange = () => { W.staff_id = $('#ws').value; rerender(); };
     $('#wn').oninput = () => { W.notes = $('#wn').value; keep(); };
+    const also = $('#also'); if (also) also.onchange = () => { if (also.value) { W.also_ids = [...(W.also_ids || []), also.value]; rerender(); } };
+    $$('[data-unalso]').forEach(b => b.onclick = () => { W.also_ids = (W.also_ids || []).filter(x => x !== b.dataset.unalso); rerender(); });
     const rep = $('#repeat'); if (rep) rep.onclick = async () => {
       const past = await store.clientWorkouts(W.client_id);
       if (!past.length) { $('#out').innerHTML = '<div class="msg warn">No earlier workout for this client yet.</div>'; return; }
@@ -975,12 +1011,13 @@ async function viewWorkout({ id, clientId, fromDraft }) {
       rerender();
     }));
     $('#wsave').onclick = async () => {
-      if (workoutProblems(W, exercises).length) return;
+      if (workoutProblems({ ...W, today: todayISO() }, exercises).length) return;
       const sets = W.entries.flatMap((en, i) => en.sets.map((s, k) => ({ exercise_id: en.exercise_id, sort: i, set_no: k + 1,
         reps: s.reps ?? null, weight_lb: s.weight_lb ?? null, seconds: s.seconds ?? null, distance_yd: s.distance_yd ?? null })));
       const b = $('#wsave'); b.disabled = true;
       try {
         await store.saveWorkout(W, sets);
+        for (const cid of (W.also_ids || []).filter(x => x && x !== W.client_id)) await store.saveWorkout({ ...W, id: undefined, client_id: cid }, sets);
         if (W.staff_id) rememberStaff(W.staff_id);
         clearWDraft(); location.hash = `#/client/${W.client_id}`;
       } catch (e) { $('#out').innerHTML = errBox(e); b.disabled = false; }
@@ -988,6 +1025,7 @@ async function viewWorkout({ id, clientId, fromDraft }) {
     const del = $('#wdel'); if (del) del.onclick = async () => { if (!confirm('Delete this workout? This can’t be undone.')) return; await store.deleteWorkout(W.id); location.hash = `#/client/${W.client_id}`; };
     const dis = $('#wdiscard'); if (dis) dis.onclick = () => { clearWDraft(); location.hash = '#/'; };
   }
+  if (!W.id && (W.said || W.entries.length)) keep();
   render();
 }
 

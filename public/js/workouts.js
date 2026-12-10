@@ -24,19 +24,32 @@ export function matchExercise(said, exercises) {
   const live = exercises.filter(e => e.active !== false);
   const exact = live.find(e => norm(e.name) === n || (e.aliases || []).some(a => norm(a) === n));
   if (exact) return exact;
-  const sw = new Set(words(said));
+  // Otherwise every word said (minus filler like "barbell" or "heavy") must be part of the lift's name or one of
+  // its other names. "Zercher squats" is a new lift, never quietly logged as Back squat.
+  const FILLER = new Set(['barbell', 'bb', 'heavy', 'light', 'weighted', 'some', 'my', 'his', 'her', 'their', 'set', 'rep', 'round', 'x', 'more', 'few']);
+  const sw = words(said).filter(w => !FILLER.has(w));
+  if (!sw.length) return null;
   let best = null, bestScore = 0;
   for (const e of live) {
     for (const label of [e.name, ...(e.aliases || [])]) {
       const lw = words(label);
-      if (!lw.length) continue;
-      const shared = lw.filter(w => sw.has(w)).length;
-      const score = shared / Math.max(lw.length, sw.size);
+      if (!lw.length || !sw.every(w => lw.includes(w))) continue;
+      const score = sw.length / lw.length;
       if (score > bestScore || (score === bestScore && best && label.length < best.label.length)) { bestScore = score; best = { e, label }; }
     }
   }
   return bestScore >= 0.5 ? best.e : null;
 }
+
+// Spelling distance, for names misheard by the phone or typed in a hurry ("Mateo" → Matteo).
+function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+const close = (a, b) => a.length >= 4 && b.length >= 4 && editDistance(a, b) <= (Math.min(a.length, b.length) >= 7 ? 2 : 1);
 
 // Clients whose name fits what was said: full name, else first name, else a name that starts with it.
 export function matchClients(said, clients) {
@@ -50,7 +63,20 @@ export function matchClients(said, clients) {
   if (starts.length) return starts;
   // A single name that is someone's last name ("Hale"), or every word said appears in the name.
   const parts = n.split(' ');
-  return clients.filter(c => { const cw = norm(c.name).split(' '); return parts.every(w => cw.includes(w)); });
+  const exactWords = clients.filter(c => { const cw = norm(c.name).split(' '); return parts.every(w => cw.includes(w)); });
+  if (exactWords.length) return exactWords;
+  return clients.filter(c => { const cw = norm(c.name).split(' '); return parts.every(w => cw.some(x => close(w, x))); });
+}
+
+// Other clients named in the words besides the one picked: a partner or small-group session.
+export function otherClientsMentioned(text, clients, chosenId) {
+  const said = norm(text).split(' ');
+  return clients.filter(c => c.id !== chosenId && (() => {
+    const cw = norm(c.name).split(' ');
+    const firstHit = said.some(w => w === cw[0] || close(w, cw[0]));
+    const unique = clients.filter(o => norm(o.name).split(' ')[0] === cw[0]).length === 1;
+    return firstHit && (unique || cw.slice(1).some(l => said.includes(l)));
+  })()).map(c => c.id);
 }
 
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -132,19 +158,33 @@ export function roughParse(text, exercises, clients) {
   const parts = t.split(/[.;\n]|,\s*(?=(?:and\s+)?(?:then\s+)?(?:\d+|one|two|three|four|five|six)?\s*(?:sets?\s+)?[a-z])|\bthen\b|\band then\b/i).map(s => s && s.trim()).filter(Boolean);
   for (const p of parts) {
     const ex = matchExercise(p.replace(/\b\d+(\.\d+)?\b|\b(sets?|reps?|steps?|lbs?|pounds?|seconds?|secs?|minutes?|yards?|at|of|x|with|for|she|he|they|did|bodyweight|body weight)\b/gi, ' '), exercises);
-    const exByWords = ex || exercises.find(e => [e.name, ...(e.aliases || [])].some(a => norm(p).includes(norm(a)) && norm(a).length > 3));
-    if (!exByWords) continue;
+    let exByWords = ex, saidName = '';
+    if (!ex) {
+      // Find a known lift's name inside the words; an unknown word right before it ("zercher squats") means a new lift.
+      const np = ` ${norm(p)} `;
+      let hit = null;
+      for (const e of exercises) for (const a of [e.name, ...(e.aliases || [])]) {
+        const na = norm(a); const i = na.length > 3 ? np.indexOf(` ${na} `) : -1;
+        if (i >= 0 && (!hit || na.length > hit.na.length)) hit = { e, na, i };
+      }
+      if (!hit) continue;
+      const before = np.slice(0, hit.i).trim().split(' ').pop() || '';
+      const OK_BEFORE = /^(\d+|did|then|and|of|set|x|with|some|heavy|light|barbell|she|he|they|at|for|her|his|on|plus|also|the|a|did|session|finished|started|did|today|yesterday)?$/;
+      if (OK_BEFORE.test(before) || clients.some(c => norm(c.name).split(' ').includes(before)) || exercises.some(e => [e.name, ...(e.aliases || [])].some(a => norm(a).split(' ').includes(before)))) exByWords = hit.e;
+      else saidName = `${before} ${hit.na}`;
+    }
+    if (!exByWords && !saidName) continue;
     const s = p.toLowerCase().replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\b/g, w => String(WORD_NUMS[w]));
     const sets = num((s.match(/(\d+)\s*(?:sets?|rounds?)\b/) || s.match(/(\d+)\s*x\s*\d+/) || [])[1]);
     const reps = num((s.match(/(\d+)\s*(?:reps?|steps?|each|per side)\b/) || s.match(/\d+\s*x\s*(\d+)/) || s.match(/sets?\s+of\s+(\d+)(?!\d)(?!\s*(?:sec|min|yard|yd|meter|metre|m\b))/) || [])[1]);
-    const lb = num((s.match(/(\d+(?:\.\d+)?)\s*(?:lbs?|pounds?)\b/) || s.match(/\bat\s+(\d+(?:\.\d+)?)\b/) || [])[1]);
+    const lb = num((s.match(/(\d+(?:\.\d+)?)\s*(?:lbs?|pounds?)\b/) || s.match(/\bat\s+(\d+(?:\.\d+)?)\b/) || s.match(/\b(?:the|with)\s+(\d+)s\b/) || [])[1]);
     const kg = num((s.match(/(\d+(?:\.\d+)?)\s*(?:kg|kilos?)\b/) || [])[1]);
     const secs = (() => { const m = s.match(/(\d+)\s*(seconds?|secs?|minutes?|mins?)\b/); return m ? seconds(`${m[1]} ${m[2]}`) : null; })();
     const yd = (() => { const m = s.match(/(\d+)\s*(yards?|yds?|meters?|metres?|m)\b/); return m ? yards(`${m[1]} ${m[2]}`) : null; })();
     const bw = /body\s*weight|\bbw\b|no weight/.test(s);
     const weight = bw ? null : kg != null ? Math.round(kg * 2.2046) : lb != null ? lb : undefined;
     const n = Math.min(sets || 1, 20);
-    out.entries.push({ said: p.trim(), _exercise: exByWords, sets: Array.from({ length: n }, () => ({ reps: reps ?? null, weight_lb: weight, seconds: secs, distance_yd: yd })) });
+    out.entries.push({ said: saidName || p.trim(), _exercise: exByWords || null, sets: Array.from({ length: n }, () => ({ reps: reps ?? null, weight_lb: weight, seconds: secs, distance_yd: yd })) });
   }
   return out;
 }
@@ -164,17 +204,19 @@ export function saidNumbers(text) {
     if (m[2]) { by.t.add(n * 60 + Number(m[2])); continue; }
     let tag = (TAGS.find(([, re]) => re.test(after)) || ['n'])[0];
     if (tag === 'n' && /\bat\s$/.test(before)) tag = 'w';
+    if (tag === 'n' && /^s\b/.test(after) && /(the|with|two)\s$/.test(t.slice(Math.max(0, m.index - 6), m.index))) tag = 'w';   // with the 25s
     if (tag === 'w') { [n, Math.round(n * 2.2046), Math.round(n * 2.2)].forEach(x => by.w.add(x)); }
     else if (tag === 't') { [n, n * 60].forEach(x => by.t.add(x)); }
     else if (tag === 'd') { [n, Math.round(n * 1.0936), Math.round(n * 1760)].forEach(x => by.d.add(x)); }
     else by[tag].add(n);
   }
   const has = (v, ...tags) => tags.some(k => by[k].has(Number(v)));
+  const near = (v, ...tags) => tags.some(k => [...by[k]].some(x => Math.abs(x - Number(v)) <= 1.5));   // unit conversions round differently
   return {
     reps: v => has(v, 'r', 'n'),
-    weight: v => has(v, 'w', 'n'),
+    weight: v => has(v, 'w', 'n') || near(v, 'w'),
     seconds: v => has(v, 't', 'n'),
-    distance: v => has(v, 'd', 'n'),
+    distance: v => has(v, 'd', 'n') || near(v, 'd'),
   };
 }
 export function dropInvented(parsed, text) {
@@ -200,10 +242,16 @@ export function dropInvented(parsed, text) {
 }
 
 // Turns parsed words into a workout draft for the check screen, with everything that needs a look flagged.
-export function buildDraft(parsed, { clients, exercises, today, staffId }) {
+export function buildDraft(parsed, { clients, exercises, today, staffId, text }) {
   const candidates = matchClients(parsed.clientSaid, clients);
   const entries = parsed.entries.map((en, i) => {
-    const ex = en._exercise || matchExercise(en.said, exercises);
+    let ex = en._exercise || matchExercise(en.said, exercises);
+    // Distance or time said ("500 meter row") but the lift found is a weighted one: prefer the machine or carry of that name.
+    if (ex && ex.kind === 'weight' && en.sets.some(s => s.distance_yd != null || s.seconds != null)) {
+      const sw = words(en.said);
+      const alt = exercises.find(e => e.active !== false && (e.kind === 'distance' || e.kind === 'time') && [e.name, ...(e.aliases || [])].some(l => words(l).some(w => sw.some(x => w === x || w.startsWith(x)))));
+      if (alt) ex = alt;
+    }
     const kind = ex ? ex.kind : 'weight';
     const sets = en.sets.map((s, k) => ({
       set_no: k + 1,
@@ -217,6 +265,7 @@ export function buildDraft(parsed, { clients, exercises, today, staffId }) {
   });
   return {
     client_id: candidates.length === 1 ? candidates[0].id : '',
+    also_ids: text ? otherClientsMentioned(text, clients, candidates.length === 1 ? candidates[0].id : '').filter(id => !candidates.some(c => c.id === id)) : [],
     client_said: parsed.clientSaid || '',
     client_options: candidates.length > 1 ? candidates.map(c => c.id) : [],
     workout_date: resolveDate(parsed.dateSaid, today),
@@ -231,6 +280,7 @@ export function workoutProblems(w, exercises) {
   if (!w.client_id) p.push(w.client_options && w.client_options.length ? 'Pick which client this was.' : `Pick the client${w.client_said ? ` (heard “${w.client_said}”)` : ''}.`);
   if (!w.staff_id) p.push('Pick who trained them.');
   if (!w.workout_date) p.push('Add the date.');
+  else if (w.today && w.workout_date > w.today) p.push('The date is in the future.');
   if (!w.entries.length) p.push('Add at least one exercise.');
   w.entries.forEach(en => {
     const ex = exercises.find(e => e.id === en.exercise_id);
