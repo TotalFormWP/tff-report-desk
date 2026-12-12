@@ -158,7 +158,7 @@ export function roughParse(text, exercises, clients) {
   const parts = t.split(/[.;\n]|,\s*(?=(?:and\s+)?(?:then\s+)?(?:\d+|one|two|three|four|five|six)?\s*(?:sets?\s+)?[a-z])|\bthen\b|\band then\b/i).map(s => s && s.trim()).filter(Boolean);
   for (const p of parts) {
     const ex = matchExercise(p.replace(/\b\d+(\.\d+)?\b|\b(sets?|reps?|steps?|lbs?|pounds?|seconds?|secs?|minutes?|yards?|at|of|x|with|for|she|he|they|did|bodyweight|body weight)\b/gi, ' '), exercises);
-    let exByWords = ex, saidName = '';
+    let exByWords = ex, saidName = '', heard = '';
     if (!ex) {
       // Find a known lift's name inside the words; an unknown word right before it ("zercher squats") means a new lift.
       const np = ` ${norm(p)} `;
@@ -170,7 +170,7 @@ export function roughParse(text, exercises, clients) {
       if (!hit) continue;
       const before = np.slice(0, hit.i).trim().split(' ').pop() || '';
       const OK_BEFORE = /^(\d+|did|then|and|of|set|x|with|some|heavy|light|barbell|she|he|they|at|for|her|his|on|plus|also|the|a|did|session|finished|started|did|today|yesterday)?$/;
-      if (OK_BEFORE.test(before) || clients.some(c => norm(c.name).split(' ').includes(before)) || exercises.some(e => [e.name, ...(e.aliases || [])].some(a => norm(a).split(' ').includes(before)))) exByWords = hit.e;
+      if (OK_BEFORE.test(before) || clients.some(c => norm(c.name).split(' ').includes(before)) || exercises.some(e => [e.name, ...(e.aliases || [])].some(a => norm(a).split(' ').includes(before)))) { exByWords = hit.e; heard = hit.na; }
       else saidName = `${before} ${hit.na}`;
     }
     if (!exByWords && !saidName) continue;
@@ -184,7 +184,7 @@ export function roughParse(text, exercises, clients) {
     const bw = /body\s*weight|\bbw\b|no weight/.test(s);
     const weight = bw ? null : kg != null ? Math.round(kg * 2.2046) : lb != null ? lb : undefined;
     const n = Math.min(sets || 1, 20);
-    out.entries.push({ said: saidName || p.trim(), _exercise: exByWords || null, sets: Array.from({ length: n }, () => ({ reps: reps ?? null, weight_lb: weight, seconds: secs, distance_yd: yd })) });
+    out.entries.push({ said: saidName || heard || p.trim(), _exercise: exByWords || null, sets: Array.from({ length: n }, () => ({ reps: reps ?? null, weight_lb: weight, seconds: secs, distance_yd: yd })) });
   }
   return out;
 }

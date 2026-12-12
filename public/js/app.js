@@ -171,7 +171,7 @@ async function viewList() {
 
 // ── Clients ──────────────────────────────────────────────────────────────────
 async function viewClients() {
-  const cs = await store.clients();
+  const [cs, gone] = await Promise.all([store.clients(), store.archivedClients()]);
   shell('#/clients', `<div class="actions" style="justify-content:space-between"><h1>Clients</h1><a class="btn primary" href="#/client/new">Add client</a></div>
     <p class="sub">Open a client to start their baseline or re-test. Their history follows them to any device.</p>
     <div class="field" style="max-width:420px;margin-bottom:12px"><label for="q">Search</label><input id="q" type="search" placeholder="Name"></div>
@@ -179,7 +179,12 @@ async function viewClients() {
       <div><div class="who">${esc(c.name)}</div><div class="meta">${esc(SPORTS[c.sport]?.label || 'General fitness')} · Age ${ageOn(c.dob, todayISO())}${c.trainer_id ? ` · ${esc(staffById(c.trainer_id).full_name || '')}` : ' · No main trainer'}</div></div>
       <div></div><div></div>
       <div class="actions"><a class="btn small" href="#/client/${c.id}">Open</a><a class="btn small" href="#/workout/new/${c.id}">Log workout</a><a class="btn small primary" href="#/eval/new/${c.id}">Evaluate</a></div></li>`).join('')}</ul>
-    ${cs.length ? '' : '<div class="empty card">No clients yet.</div>'}`);
+    ${cs.length ? '' : '<div class="empty card">No clients yet.</div>'}
+    ${gone.length ? `<details class="proto" style="margin-top:28px"><summary>Archived clients (${gone.length})</summary>
+      <p class="hint">Hidden from lists, dashboards and the workout reader. Their history is kept.</p>
+      <ul class="list">${gone.map(c => `<li><div><div class="who">${esc(c.name)}</div></div><div></div><div></div>
+        <div class="actions"><a class="btn small" href="#/client/${c.id}">Open</a><button class="btn small" type="button" data-restore="${c.id}">Restore</button></div></li>`).join('')}</ul></details>` : ''}`);
+  $$('[data-restore]').forEach(b => b.onclick = async () => { await store.setArchived(b.dataset.restore, false); viewClients(); });
   $('#q').oninput = () => { const q = $('#q').value.toLowerCase(); $$('#cl li').forEach(li => { li.hidden = !li.dataset.n.includes(q); }); };
 }
 
@@ -192,6 +197,7 @@ async function viewClient(id) {
       · ${workouts.length} session${workouts.length === 1 ? '' : 's'} logged, ${month} this month</p>
     <div class="actions"><a class="btn primary" href="#/workout/new/${id}">Log workout</a><a class="btn" href="#/eval/new/${id}">Start evaluation</a></div>` : '';
   shell('#/clients', `<h1>${id ? esc(c.name) : 'New client'}</h1>
+    ${id && c.archived ? `<div class="msg warn">This client is archived, so they’re hidden from lists and dashboards. <button type="button" class="btn link" id="restore">Restore</button></div>` : ''}
     ${top}
     ${id ? '' : `
     <form id="f" class="card stack" style="max-width:760px" novalidate>
@@ -240,8 +246,12 @@ async function viewClient(id) {
       <div class="actions"><button class="btn primary" type="submit">Save client</button></div>
       <div id="out" aria-live="polite"></div>
     </form>
+      ${c.archived ? '' : `<div class="actions" style="margin-top:16px;border-top:1px solid var(--hair);padding-top:16px"><button type="button" class="btn" id="archive">Archive client</button>
+        <span class="hint">For clients who’ve left. Hides them everywhere but keeps their history; restore them any time from the Clients page.</span></div>`}
 </details>` : ''}`);
   $('#sex').value = c.sex || ''; $('#sp').value = c.sport || 'general';
+  const ar = $('#archive'); if (ar) ar.onclick = async () => { if (!confirm(`Archive ${c.name}? They’ll be hidden from lists and dashboards. Their history is kept and you can restore them.`)) return; await store.setArchived(id, true); location.hash = '#/clients'; };
+  const rs = $('#restore'); if (rs) rs.onclick = async () => { await store.setArchived(id, false); viewClient(id); };
   $('#f').onsubmit = async ev => {
     ev.preventDefault();
     const row = { ...(id ? { id } : {}), name: $('#nm').value.trim(), dob: $('#dob').value, sex: $('#sex').value, pronouns: pronounsFor($('#sex').value),
@@ -897,7 +907,39 @@ async function viewWorkout({ id, clientId, fromDraft }) {
     W = { client_id: clientId || '', staff_id: t ? t.id : '', workout_date: todayISO(), notes: '', said: '', entries: [] };
   }
   if (!W.staff_id && t) W.staff_id = t.id;
+  if (W.client_id && !clients.some(c => c.id === W.client_id)) { try { const c = await store.client(W.client_id); if (c) clients.push(c); } catch {} }
   const exById = Object.fromEntries(exercises.map(e => [e.id, e]));
+  // The client's earlier workouts, for "Last time" under each exercise.
+  let past = { clientId: '', list: [] };
+  const loadPast = async () => {
+    if (!W.client_id) { past = { clientId: '', list: [] }; return; }
+    if (past.clientId === W.client_id) return;
+    try { past = { clientId: W.client_id, list: await store.clientWorkouts(W.client_id) }; } catch { past = { clientId: W.client_id, list: [] }; }
+  };
+  const lastTime = exId => {
+    for (const w of past.list) {
+      if (w.id === W.id || (W.workout_date && w.workout_date > W.workout_date)) continue;
+      const sets = w.sets.filter(x => x.exercise_id === exId).sort((a, b) => a.set_no - b.set_no)
+        .map(x => ({ reps: x.reps, weight_lb: x.weight_lb == null ? null : Number(x.weight_lb), seconds: x.seconds, distance_yd: x.distance_yd == null ? null : Number(x.distance_yd) }));
+      if (sets.length) return { date: w.workout_date, sets };
+    }
+    return null;
+  };
+  const lastLine = en => {
+    const lt = en.exercise_id && lastTime(en.exercise_id);
+    if (!lt) return en.exercise_id && W.client_id ? '<p class="last hint">First time logging this for them.</p>' : '';
+    const ex = exById[en.exercise_id];
+    const top = arr => Math.max(...arr.map(x => (x.weight_lb == null ? -1 : Number(x.weight_lb))));
+    const nowTop = top(en.sets), thenTop = top(lt.sets);
+    let cmp = '';
+    if (nowTop >= 0 && thenTop >= 0 && nowTop !== thenTop) cmp = ` · <b class="${nowTop > thenTop ? 'up' : 'down'}">Top weight ${thenTop} → ${nowTop} lb (${nowTop > thenTop ? '+' : ''}${Math.round((nowTop - thenTop) * 10) / 10})</b>`;
+    else if (nowTop < 0 && thenTop < 0) {
+      const best = arr => Math.max(...arr.map(x => Number(x.reps ?? x.seconds ?? x.distance_yd ?? -1)));
+      const b1 = best(en.sets), b0 = best(lt.sets);
+      if (b1 >= 0 && b0 >= 0 && b1 !== b0) cmp = ` · <b class="${b1 > b0 ? 'up' : 'down'}">Best set ${b0} → ${b1}</b>`;
+    }
+    return `<p class="last">Last time · ${esc(shortDate(lt.date))}: ${esc(entrySummary('', lt.sets).trim())}${cmp}</p>`;
+  };
   const kindOf = en => (exById[en.exercise_id] || {}).kind || 'weight';
   const keep = () => { if (!W.id) saveWDraft(W); };
 
@@ -926,7 +968,7 @@ async function viewWorkout({ id, clientId, fromDraft }) {
       ${showDist ? `<td><input aria-label="Set ${k + 1} distance" inputmode="decimal" data-s="${i}:${k}:distance_yd" value="${esc(numIn(s.distance_yd))}"></td>` : ''}
       <td><input aria-label="Set ${k + 1} weight" data-s="${i}:${k}:weight_lb" placeholder="${kind === 'weight' ? 'lb or BW' : 'BW'}" value="${esc(wIn(s, kind))}"${kind === 'weight' && s.weight_lb === undefined ? ' aria-invalid="true"' : ''}></td>
       <td><button class="btn link" type="button" data-delset="${i}:${k}" aria-label="Remove set ${k + 1}">✕</button></td></tr>`).join('');
-    return `<div class="trow">${head}${newForm}
+    return `<div class="trow">${head}${newForm}${lastLine(en)}
       <table class="sets"><thead><tr><th>Set</th>${cols.map(c => `<th>${c}</th>`).join('')}<th></th></tr></thead><tbody>${rows}</tbody></table>
       <div class="actions"><button class="btn small" type="button" data-addset="${i}">+ Add set</button></div></div>`;
   }
@@ -972,16 +1014,16 @@ async function viewWorkout({ id, clientId, fromDraft }) {
   }
 
   function wire() {
-    $('#wc').onchange = () => { W.client_id = $('#wc').value; W.also_ids = (W.also_ids || []).filter(x => x !== W.client_id); rerender(); };
+    $('#wc').onchange = async () => { W.client_id = $('#wc').value; W.also_ids = (W.also_ids || []).filter(x => x !== W.client_id); await loadPast(); rerender(); };
     $('#wd').onchange = () => { W.workout_date = $('#wd').value; rerender(); };
     $('#ws').onchange = () => { W.staff_id = $('#ws').value; rerender(); };
     $('#wn').oninput = () => { W.notes = $('#wn').value; keep(); };
     const also = $('#also'); if (also) also.onchange = () => { if (also.value) { W.also_ids = [...(W.also_ids || []), also.value]; rerender(); } };
     $$('[data-unalso]').forEach(b => b.onclick = () => { W.also_ids = (W.also_ids || []).filter(x => x !== b.dataset.unalso); rerender(); });
     const rep = $('#repeat'); if (rep) rep.onclick = async () => {
-      const past = await store.clientWorkouts(W.client_id);
-      if (!past.length) { $('#out').innerHTML = '<div class="msg warn">No earlier workout for this client yet.</div>'; return; }
-      W.entries = entriesFromSets(past[0].sets); rerender();
+      await loadPast();
+      if (!past.list.length) { $('#out').innerHTML = '<div class="msg warn">No earlier workout for this client yet.</div>'; return; }
+      W.entries = entriesFromSets(past.list[0].sets); rerender();
     };
     $('#addex').onclick = () => { W.entries.push({ said: '', exercise_id: '', sets: [{ reps: null, weight_lb: undefined, seconds: null, distance_yd: null }] }); rerender(); const s = $(`#ex${W.entries.length - 1}`); if (s) s.focus(); };
     $$('[data-ex]').forEach(s => s.onchange = () => {
@@ -1026,6 +1068,7 @@ async function viewWorkout({ id, clientId, fromDraft }) {
     const dis = $('#wdiscard'); if (dis) dis.onclick = () => { clearWDraft(); location.hash = '#/'; };
   }
   if (!W.id && (W.said || W.entries.length)) keep();
+  await loadPast();
   render();
 }
 

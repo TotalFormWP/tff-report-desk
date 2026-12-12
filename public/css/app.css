@@ -225,3 +225,6 @@ details.profile > summary{ cursor:pointer; list-style:none; }
 details.profile > summary::-webkit-details-marker{ display:none; }
 details.profile[open] > summary{ margin-bottom:12px; }
 details.profile form.card{ box-shadow:none; border:0; padding:0; }
+.last{ margin:10px 0 0; font-size:14px; color:var(--muted); }
+.last b.up{ color:#1e7a3c; }
+.last b.down{ color:var(--err); }

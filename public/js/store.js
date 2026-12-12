@@ -40,6 +40,8 @@ export function liveStore(sb, getSession) {
       return must(await sb.from('staff').insert(row).select().single());
     },
     async clients() { return must(await sb.from('clients').select('*').eq('archived', false).order('name')); },
+    async archivedClients() { return must(await sb.from('clients').select('*').eq('archived', true).order('name')); },
+    async setArchived(id, archived) { return must(await sb.from('clients').update({ archived }).eq('id', id).select().single()); },
     async client(id) { return must(await sb.from('clients').select('*').eq('id', id).single()); },
     async saveClient(c) {
       const row = { ...c }; delete row.created_at;
@@ -116,7 +118,9 @@ export function demoStore() {
       if (p.id) { Object.assign(S.staff.find(x => x.id === p.id), p); return S.staff.find(x => x.id === p.id); }
       const row = { active: true, ...p, id: id() }; S.staff.push(row); return row;
     },
-    async clients() { return [...S.clients].sort((a, b) => a.name.localeCompare(b.name)); },
+    async clients() { return S.clients.filter(c => !c.archived).sort((a, b) => a.name.localeCompare(b.name)); },
+    async archivedClients() { return S.clients.filter(c => c.archived).sort((a, b) => a.name.localeCompare(b.name)); },
+    async setArchived(cid, archived) { const c = S.clients.find(x => x.id === cid); c.archived = archived; return c; },
     async client(cid) { return S.clients.find(c => c.id === cid); },
     async saveClient(c) {
       if (c.id) { Object.assign(S.clients.find(x => x.id === c.id), c); return S.clients.find(x => x.id === c.id); }

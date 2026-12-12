@@ -217,6 +217,27 @@ with sync_playwright() as p:
     page.locator('li', has_text='Wendy Alvarez').get_by_role('link', name='Open').click()
     expect(page.get_by_text('Jefferson curl 3 × 6 @ 95 lb')).to_be_visible()
 
+    # Last time's numbers under each exercise.
+    page.goto(f'{BASE}/?demo#/')
+    page.fill('#say', 'Mila goblet squats 3x10 at 40 pounds, then pallof press 3 sets of 10 at 15')
+    page.get_by_role('button', name='Read it').click()
+    expect(page.locator('#entries .trow').nth(0).locator('.last')).to_contain_text('Last time')
+    expect(page.locator('#entries .trow').nth(0).locator('.last')).to_contain_text('Top weight 35 → 40 lb (+5)')
+    expect(page.locator('#entries .trow').nth(1).locator('.last')).to_contain_text('First time logging this')
+    shot(page, '11-last-time')
+    page.get_by_role('button', name='Discard').click()
+
+    # Archive a client and bring them back.
+    page.goto(f'{BASE}/?demo#/clients')
+    page.locator('li', has_text='Robert Hale').get_by_role('link', name='Open').click()
+    page.locator('details.profile summary').click()
+    page.once('dialog', lambda d: d.accept())
+    page.get_by_role('button', name='Archive client').click()
+    expect(page.locator('#cl li', has_text='Robert Hale')).to_have_count(0)
+    page.get_by_text('Archived clients (1)').click()
+    page.get_by_role('button', name='Restore').click()
+    expect(page.locator('#cl li', has_text='Robert Hale')).to_have_count(1)
+
     # Someone else on this device.
     page.goto(f'{BASE}/?demo#/')
     page.select_option('#me', label='Jordan Reyes')
